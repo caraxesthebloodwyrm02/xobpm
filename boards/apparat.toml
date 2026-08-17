@@ -1,0 +1,17 @@
+rig = "apparat"
+doc = "Boards over mangrove's phase registry. These emit mangrove's own pipeline syntax via `--target phrase`; feed the result to that package's dispatcher."
+
+[[board]]
+name = "scale-sweep"
+chain = "initiate/scale:0.5~2.0@4/normalize/complete"
+doc = "Four pipelines differing only in the scale factor. `xobpm emit --target phrase --rig boards/apparat.toml --board scale-sweep` prints them ready to dispatch."
+
+[[board]]
+name = "clamp-matrix"
+chain = "initiate/scale:1.5/clamp:0.0,1.0|5.0|10.0/complete"
+doc = "Hold the scale and vary the clamp ceiling. Note clamp takes two positional knobs in param_map order (min_val, max_val), the same order mangrove's dispatcher maps them back in."
+
+[[board]]
+name = "filter-threshold"
+chain = "initiate/normalize/filter:0.1~0.9@5/complete"
+doc = "Sweep the filter threshold across the normalized range."

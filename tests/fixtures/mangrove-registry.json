@@ -1,0 +1,120 @@
+[
+  {
+    "name": "clamp",
+    "signature": {
+      "min_val": "float",
+      "max_val": "float"
+    },
+    "param_map": [
+      "min_val",
+      "max_val"
+    ],
+    "module": "mangrove_platform.apparat.apparat",
+    "handler": "clamp_handler",
+    "doc": "Clamp cell values to a specified range."
+  },
+  {
+    "name": "combine",
+    "signature": null,
+    "param_map": [],
+    "module": "mangrove_platform.apparat.phase_handlers",
+    "handler": "combine_handler",
+    "doc": "Combine texture patterns using the repetition generator."
+  },
+  {
+    "name": "complete",
+    "signature": null,
+    "param_map": [],
+    "module": "mangrove_platform.apparat.phase_handlers",
+    "handler": "complete_handler",
+    "doc": "Complete phase: final read of current data."
+  },
+  {
+    "name": "compliance_baseline",
+    "signature": null,
+    "param_map": [],
+    "module": "mangrove_platform.apparat.phase_handlers",
+    "handler": "compliance_baseline_handler",
+    "doc": "Generate the compliance-baseline artefacts at the apparat root."
+  },
+  {
+    "name": "filter",
+    "signature": {
+      "threshold": "float"
+    },
+    "param_map": [
+      "threshold"
+    ],
+    "module": "mangrove_platform.apparat.apparat",
+    "handler": "filter_handler",
+    "doc": "Filter cells by value threshold."
+  },
+  {
+    "name": "highlight",
+    "signature": {},
+    "param_map": [],
+    "module": "mangrove_platform.apparat.apparat",
+    "handler": "highlight_handler",
+    "doc": "Highlight cells by annotating texture_type with markers."
+  },
+  {
+    "name": "initiate",
+    "signature": null,
+    "param_map": [],
+    "module": "mangrove_platform.apparat.phase_handlers",
+    "handler": "initiate_handler",
+    "doc": "Initiate processing: create an empty grid based on resolution."
+  },
+  {
+    "name": "invert",
+    "signature": {},
+    "param_map": [],
+    "module": "mangrove_platform.apparat.apparat",
+    "handler": "invert_handler",
+    "doc": "Invert cell values (1.0 - value)."
+  },
+  {
+    "name": "normalize",
+    "signature": {},
+    "param_map": [],
+    "module": "mangrove_platform.apparat.apparat",
+    "handler": "normalize_handler",
+    "doc": "Normalize cell values to [0.0, 1.0] range."
+  },
+  {
+    "name": "quantize",
+    "signature": null,
+    "param_map": [],
+    "module": "mangrove_platform.apparat.phase_handlers",
+    "handler": "quantize_handler",
+    "doc": "Quantize grid cell values to 1 decimal place."
+  },
+  {
+    "name": "render",
+    "signature": null,
+    "param_map": [],
+    "module": "mangrove_platform.apparat.phase_handlers",
+    "handler": "render_handler",
+    "doc": "Render spatial output via the ComputationalQuantizationMatrix."
+  },
+  {
+    "name": "scale",
+    "signature": {
+      "factor": "float"
+    },
+    "param_map": [
+      "factor"
+    ],
+    "module": "mangrove_platform.apparat.apparat",
+    "handler": "scale_handler",
+    "doc": "Scale cell values by a factor."
+  },
+  {
+    "name": "validate_acceleration",
+    "signature": {},
+    "param_map": [],
+    "module": "mangrove_platform.apparat.apparat",
+    "handler": "validate_acceleration_handler",
+    "doc": "Verify processing acceleration and normalization baselines."
+  }
+]

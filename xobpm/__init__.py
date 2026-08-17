@@ -1,0 +1,164 @@
+"""xobpm — a pedalboard control surface for agent automation.
+
+The problem xobpm addresses is that a large codebase's parameters are scattered.
+In this workspace alone, adding one galvastron command means editing six places,
+adding one mangrove phase means editing four, and four unreconciled configuration
+idioms coexist.
+
+xobpm gathers those parameters into one surface and gives them a musician's
+interface:
+
+* a :class:`~xobpm.knob.Knob` is one typed, ranged parameter
+* a :class:`~xobpm.pedal.Pedal` is a named unit of knobs wired to something real
+* a :class:`~xobpm.board.Board` is an ordered chain of pedals
+* a sweep turns one knob setting into many, so a board resolves into a batch
+* an emitter renders that batch as env, argv, a JSON patch, a phrase, or a plan
+
+It deliberately does not become a fifth configuration idiom. It compiles down
+into the four that already exist.
+"""
+
+from __future__ import annotations
+
+from ._version import __version__
+from .api import HttpRequest, HttpResponse, XobpmApiServer, run_api_server
+from .apparat_bridge import ApparatExecutionReport, ApparatPhase, ApparatWiringEngine
+from .automation import (
+    AutomationController,
+    AutomationFrame,
+    build_automation_rack,
+    build_massano_transition_board,
+    build_spatial_expansion_board,
+    build_strobe_isolation_board,
+    build_sunrise_washout_board,
+    fx,
+    make_crossover_pedal,
+    make_delay_pedal,
+    make_filter_pedal,
+    make_reverb_pedal,
+    make_spatial_pedal,
+    make_thermal_washout_pedal,
+)
+from .binding import (
+    ArgvBinding,
+    Binding,
+    BindingError,
+    EnvBinding,
+    JsonBinding,
+    PhraseBinding,
+    PythonBinding,
+    binding_from_dict,
+)
+from .board import DEFAULT_MAX_FRAMES, Board, BoardError, Frame
+from .chain import ChainError, Step, parse_chain, parse_step, render_chain
+from .dsp_adapter import EasyEffectsPresetGenerator, PipeWireLinkManager
+from .emit import EmitError, actions_for, emit
+from .gemini_bridge import GeminiInteractionsBridge, GeminiLiveApiBridge
+from .governance import (
+    ClassificationVerdict,
+    GovernanceLedger,
+    GovernedCallResult,
+    PatternClassifier,
+    RecognitionFactor,
+    ReversibilityLevel,
+    RollbackToken,
+)
+from .knob import Knob, KnobError, KnobRangeError, KnobTypeError
+from .mcp_server import XobpmMcpServer
+from .patch import PatchError, Rig, load_rack, load_rig, save_rack, save_rig
+from .pedal import Pedal, PedalError, Rack
+from .run import FrameResult, classify, run_frames
+from .session import (
+    AudioDSPParams,
+    CircuitState,
+    LiveSession,
+    NetworkRoutingParams,
+    SessionHealthParams,
+    create_live_session,
+)
+from .sweep import ExpSweep, LinearSweep, SetSweep, Sweep, SweepError, WaveSweep
+
+__all__ = [
+    "DEFAULT_MAX_FRAMES",
+    "ApparatExecutionReport",
+    "ApparatPhase",
+    "ApparatWiringEngine",
+    "ArgvBinding",
+    "AudioDSPParams",
+    "AutomationController",
+    "AutomationFrame",
+    "Binding",
+    "BindingError",
+    "Board",
+    "BoardError",
+    "ChainError",
+    "CircuitState",
+    "ClassificationVerdict",
+    "EasyEffectsPresetGenerator",
+    "EmitError",
+    "EnvBinding",
+    "ExpSweep",
+    "Frame",
+    "FrameResult",
+    "GeminiInteractionsBridge",
+    "GeminiLiveApiBridge",
+    "GovernanceLedger",
+    "GovernedCallResult",
+    "HttpRequest",
+    "HttpResponse",
+    "JsonBinding",
+    "Knob",
+    "KnobError",
+    "KnobRangeError",
+    "KnobTypeError",
+    "LinearSweep",
+    "LiveSession",
+    "NetworkRoutingParams",
+    "PatchError",
+    "PatternClassifier",
+    "Pedal",
+    "PedalError",
+    "PhraseBinding",
+    "PipeWireLinkManager",
+    "PythonBinding",
+    "Rack",
+    "RecognitionFactor",
+    "ReversibilityLevel",
+    "Rig",
+    "RollbackToken",
+    "SessionHealthParams",
+    "SetSweep",
+    "Step",
+    "Sweep",
+    "SweepError",
+    "WaveSweep",
+    "XobpmApiServer",
+    "XobpmMcpServer",
+    "__version__",
+    "actions_for",
+    "binding_from_dict",
+    "build_automation_rack",
+    "build_massano_transition_board",
+    "build_spatial_expansion_board",
+    "build_strobe_isolation_board",
+    "build_sunrise_washout_board",
+    "classify",
+    "create_live_session",
+    "emit",
+    "fx",
+    "load_rack",
+    "load_rig",
+    "make_crossover_pedal",
+    "make_delay_pedal",
+    "make_filter_pedal",
+    "make_reverb_pedal",
+    "make_spatial_pedal",
+    "make_thermal_washout_pedal",
+    "parse_chain",
+    "parse_step",
+    "render_chain",
+    "run_api_server",
+    "run_frames",
+    "save_rack",
+    "save_rig",
+]

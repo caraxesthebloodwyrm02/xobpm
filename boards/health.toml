@@ -1,0 +1,22 @@
+rig = "health"
+doc = "Boards over tron-health's probe EQ. Every board here is read-only, so `xobpm run` executes them."
+
+[[board]]
+name = "master-sweep"
+chain = "eq:master=0~127@8/tron_health"
+doc = "Walk the master gain across its full range and run every gated probe at each step. Finds the level at which probes start firing, given the default 64 threshold."
+
+[[board]]
+name = "threshold-sweep"
+chain = "eq:threshold=0~127@8/tron_health"
+doc = "Hold the bands flat and move the threshold instead. The mirror image of master-sweep."
+
+[[board]]
+name = "band-matrix"
+chain = "eq:lo=64|127,hi=0|64|127/tron_health"
+doc = "Cross the low and high bands: 2 x 3 = 6 frames. Shows which probes each band actually governs, which is assigned by registration index rather than by name."
+
+[[board]]
+name = "one-probe"
+chain = "eq:master=127,threshold=0/tron_health_probe:drift"
+doc = "Open the gate fully and run a single named probe."

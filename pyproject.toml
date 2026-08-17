@@ -1,0 +1,67 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "xobpm"
+version = "0.1.0"
+description = "Pedalboard control surface: typed knobs over scattered codebase parameters, expanded into batch automation plans"
+requires-python = ">=3.13,<3.14"
+license = { text = "MIT" }
+authors = [
+    { name = "Irfan Kabir" },
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.13",
+]
+# Deliberately empty. xobpm is stdlib-only: tomllib, argparse, subprocess, json, re,
+# dataclasses. Adding a runtime dependency here needs an operator decision.
+dependencies = []
+
+[project.scripts]
+xobpm = "xobpm.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.3",
+    "ruff>=0.4.0,<1",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["xobpm"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = ["--strict-markers", "-p", "no:anyio", "-p", "no:cacheprovider"]
+markers = [
+    "asyncio: mark test to run asynchronously",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+# Ad-hoc debugging harnesses at the package root, not package code. Kept
+# runnable, but not held to package lint standards — they account for ~140 of
+# the errors, including every S101 hit in the tree.
+extend-exclude = [
+    "verify_interface_parameters.py",
+    "debug_step_by_step_harness.py",
+    "step_parameters_one_by_one.py",
+]
+
+[tool.ruff.lint]
+select = ["B", "E", "F", "I", "S", "UP", "W"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101", "S110"]  # Allow assert and try-except-pass in tests
+"xobpm/harvest/*.py" = ["S603"]  # Harvest shells out to catalog binaries; argv is always a list
+"xobpm/run.py" = ["S603"]  # Executor shells out to read-only targets; argv is always a list
+
+[tool.ruff.lint.flake8-bandit]
+check-typed-exception = true

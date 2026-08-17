@@ -1,0 +1,258 @@
+{
+  "schema_version": "galvastron.control.v1",
+  "policy": {
+    "schema_version": "galvastron.data-policy.v1",
+    "telemetry": {
+      "mode": "off",
+      "allowed_fields": []
+    },
+    "permissions": {
+      "mode": "explicit-approval",
+      "allowed_actions": []
+    },
+    "retention": {
+      "mode": "session",
+      "max_days": 0
+    },
+    "handshake": {
+      "required": true
+    },
+    "admin": {
+      "source": "admin",
+      "exclusive": true
+    },
+    "request_paths": {
+      "allowed": [
+        "galvastron:list",
+        "galvastron:stats",
+        "galvastron:metrics-json",
+        "galvastron:policy",
+        "galvastron:policy-json",
+        "bonnie:respond:decision-score",
+        "bonnie:respond:germinate",
+        "bonnie:respond:registry-stats",
+        "bonnie:respond:echo",
+        "galvastron:control-json",
+        "galvastron:audit",
+        "bonnie:registry",
+        "bonnie:stats",
+        "bonnie:control-json",
+        "bonnie:germinate",
+        "bonnie:update-profile"
+      ]
+    },
+    "do_not_track": {
+      "env_var": "SEND_DO_NOT_TRACK_REQUEST",
+      "value": "1",
+      "scope": "end-to-end"
+    },
+    "autonomy": {
+      "mode": "operator-directed",
+      "max_dispatch_depth": 8,
+      "require_independence": true,
+      "require_mutation_approval": true,
+      "low_level_access": true
+    }
+  },
+  "environment": {
+    "ADMIN": "admin",
+    "SEND_DO_NOT_TRACK_REQUEST": "1"
+  },
+  "configuration": [
+    {
+      "name": "GALVASTRON_DATA_POLICY",
+      "scope": "galvastron and bonnie",
+      "default": "data-policy.json",
+      "effect": "selects the validated policy file"
+    },
+    {
+      "name": "ADMIN",
+      "scope": "policy",
+      "default": "admin",
+      "effect": "names the exclusive admin source"
+    },
+    {
+      "name": "SEND_DO_NOT_TRACK_REQUEST",
+      "scope": "policy",
+      "default": "1",
+      "effect": "asks endpoints not to track end-to-end requests"
+    },
+    {
+      "name": "TRON_SOURCE",
+      "scope": "bonnie",
+      "default": "admin",
+      "effect": "selects the caller profile"
+    },
+    {
+      "name": "BONNIE_KNOWLEDGE_PATH",
+      "scope": "bonnie",
+      "default": "profiles.json",
+      "effect": "selects the profile configuration"
+    },
+    {
+      "name": "BONNIE_MEMORY_STATE",
+      "scope": "bonnie",
+      "default": "sessions.json",
+      "effect": "selects session overlays"
+    },
+    {
+      "name": "BONNIE_STABILITY_FLOOR",
+      "scope": "bonnie",
+      "default": "0.01",
+      "effect": "sets the lowest accepted stability"
+    },
+    {
+      "name": "TRON_DISPATCH_DEPTH",
+      "scope": "bonnie",
+      "default": "0",
+      "effect": "stops nested dispatches at the policy depth ceiling"
+    }
+  ],
+  "surfaces": [
+    {
+      "name": "galvastron",
+      "commands": [
+        {
+          "name": "list",
+          "request_path": "galvastron:list",
+          "access": "read",
+          "mutation": false,
+          "recursive": false,
+          "output": "human"
+        },
+        {
+          "name": "stats",
+          "request_path": "galvastron:stats",
+          "access": "read",
+          "mutation": false,
+          "recursive": false,
+          "output": "human"
+        },
+        {
+          "name": "metrics-json",
+          "request_path": "galvastron:metrics-json",
+          "access": "read",
+          "mutation": false,
+          "recursive": false,
+          "output": "json"
+        },
+        {
+          "name": "policy",
+          "request_path": "galvastron:policy",
+          "access": "read",
+          "mutation": false,
+          "recursive": false,
+          "output": "human"
+        },
+        {
+          "name": "policy-json",
+          "request_path": "galvastron:policy-json",
+          "access": "read",
+          "mutation": false,
+          "recursive": false,
+          "output": "json"
+        },
+        {
+          "name": "control-json",
+          "request_path": "galvastron:control-json",
+          "access": "read",
+          "mutation": false,
+          "recursive": false,
+          "output": "json"
+        },
+        {
+          "name": "audit",
+          "request_path": "galvastron:audit",
+          "access": "read",
+          "mutation": false,
+          "recursive": false,
+          "output": "human"
+        }
+      ]
+    },
+    {
+      "name": "bonnie",
+      "commands": [
+        {
+          "name": "registry",
+          "request_path": "bonnie:registry",
+          "access": "read",
+          "mutation": false,
+          "recursive": false,
+          "output": "human"
+        },
+        {
+          "name": "stats",
+          "request_path": "bonnie:stats",
+          "access": "read",
+          "mutation": false,
+          "recursive": false,
+          "output": "human"
+        },
+        {
+          "name": "respond --phase decision-score",
+          "request_path": "bonnie:respond:decision-score",
+          "access": "read",
+          "mutation": false,
+          "recursive": false,
+          "output": "json"
+        },
+        {
+          "name": "respond --phase germinate",
+          "request_path": "bonnie:respond:germinate",
+          "access": "mutating",
+          "mutation": true,
+          "recursive": false,
+          "output": "json"
+        },
+        {
+          "name": "respond --phase registry-stats",
+          "request_path": "bonnie:respond:registry-stats",
+          "access": "read",
+          "mutation": false,
+          "recursive": false,
+          "output": "json"
+        },
+        {
+          "name": "respond --phase echo",
+          "request_path": "bonnie:respond:echo",
+          "access": "read",
+          "mutation": false,
+          "recursive": false,
+          "output": "json"
+        },
+        {
+          "name": "control-json",
+          "request_path": "bonnie:control-json",
+          "access": "read",
+          "mutation": false,
+          "recursive": false,
+          "output": "json"
+        },
+        {
+          "name": "germinate",
+          "request_path": "bonnie:germinate",
+          "access": "mutating",
+          "mutation": true,
+          "recursive": false,
+          "output": "human"
+        },
+        {
+          "name": "update-profile",
+          "request_path": "bonnie:update-profile",
+          "access": "mutating",
+          "mutation": true,
+          "recursive": false,
+          "output": "human"
+        }
+      ]
+    }
+  ],
+  "execution": {
+    "mode": "operator-directed",
+    "max_dispatch_depth": 8,
+    "require_independence": true,
+    "require_mutation_approval": true,
+    "low_level_access": true
+  }
+}

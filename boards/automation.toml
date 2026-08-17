@@ -1,0 +1,22 @@
+rig = "automation"
+doc = "Boards for spatial proximity, frequency-split crossover, granular FX sweeps, and dawn thermal washout."
+
+[[board]]
+name = "sunrise-washout"
+chain = "thermal_washout:solar_elevation=-2.5~0.0@8,washout_active=true/series_filter:lpf_cutoff=20000^800@8,hpf_cutoff=20"
+doc = "Autonomous Sunrise Thermal Washout: plunges LPF from 20kHz down to 800Hz as solar elevation climbs to dawn (0.0 deg)."
+
+[[board]]
+name = "spatial-expansion"
+chain = "spatial:radius=25^5000@8,stereo_width=1.0~2.5@8/crossover:split_freq=120,low_width=1.0,high_width=1.0~2.5@4"
+doc = "Macro Horizon Spatial Expansion: widens stereo field to 2.5x while locking sub-bass (<= 120Hz) to 1.0x mono punch."
+
+[[board]]
+name = "massano-transition"
+chain = "reverb_shimmer:wet_dry=0.1~0.7@2,decay=1.4^5.2@8/ping_pong_delay:wet_dry=0.04~0.6@2,feedback=0.3~0.78@8"
+doc = "Granular transition into melodic techno: swells shimmer reverb decay to 5.2s and delay feedback to 78% before the drop."
+
+[[board]]
+name = "strobe-isolation"
+chain = "series_filter:hpf_cutoff=20^250@5,lpf_cutoff=20000^3500@5,bandpass_active=true"
+doc = "Series surgical isolation filter: traps the Strobe harmonic pluck in a 250Hz - 3.5kHz bandpass island."

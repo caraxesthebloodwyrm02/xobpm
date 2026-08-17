@@ -1,0 +1,246 @@
+"""Harvest adapters, driven by real captured catalog output.
+
+Fixtures are live output from the two binaries, so these tests exercise the
+actual wire shape without needing anything built. The live variants at the
+bottom run only when the artifacts happen to be present.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from xobpm.harvest import HarvestError, infer_kind, slug
+from xobpm.harvest.galvastron import CONTROL_SCHEMA, harvest_galvastron
+from xobpm.harvest.mangrove import KNOWN_MUTATING, harvest_mangrove, phrase_template
+from xobpm.harvest.tronhealth import EQ_DEFAULTS, band_for_index, harvest_tron_health
+from xobpm.knob import Knob
+from xobpm.paths import galvastron_root, mangrove_python
+
+
+class TestSlug:
+    def test_request_paths_become_legal_identifiers(self) -> None:
+        assert slug("galvastron:metrics-json") == "galvastron_metrics_json"
+        assert slug("bonnie:respond:decision-score") == "bonnie_respond_decision_score"
+
+    def test_command_names_with_flags_survive(self) -> None:
+        assert slug("respond --phase germinate") == "respond_phase_germinate"
+
+    def test_leading_digits_are_prefixed(self) -> None:
+        assert slug("3d-registry").startswith("_")
+
+    def test_empty_input_is_refused(self) -> None:
+        with pytest.raises(HarvestError):
+            slug("---")
+
+
+class TestInferKind:
+    def test_numeric_defaults_become_numeric_knobs(self) -> None:
+        # TRON_DISPATCH_DEPTH="0" should be sweepable as a number.
+        assert infer_kind("0") == "int"
+        assert infer_kind("0.01") == "float"
+
+    def test_non_numeric_defaults_stay_strings(self) -> None:
+        assert infer_kind("admin") == "str"
+        assert infer_kind("data-policy.json") == "str"
+        assert infer_kind("") == "str"
+        assert infer_kind(None) == "str"
+
+
+class TestGalvastron:
+    def test_harvests_every_command_and_the_env_block(self, control_payload) -> None:
+        rack = harvest_galvastron(payload=control_payload)
+        commands = sum(len(s["commands"]) for s in control_payload["surfaces"])
+        # One pedal per command, plus a single env pedal for configuration[].
+        assert len(rack.pedals) == commands + 1
+        assert "galvastron_env" in rack.pedals
+
+    def test_env_pedal_knob_count_matches_configuration(self, control_payload) -> None:
+        rack = harvest_galvastron(payload=control_payload)
+        assert len(rack.get("galvastron_env").knobs) == len(control_payload["configuration"])
+
+    def test_mutation_flag_is_taken_from_the_catalog(self, control_payload) -> None:
+        rack = harvest_galvastron(payload=control_payload)
+        expected = {
+            slug(c["request_path"]).lower()
+            for s in control_payload["surfaces"]
+            for c in s["commands"]
+            if c["mutation"]
+        }
+        actual = {
+            name
+            for name, pedal in rack.pedals.items()
+            if pedal.effective_mutates and name != "galvastron_env"
+        }
+        assert actual == expected
+        assert expected, "the fixture should contain at least one mutating command"
+
+    def test_read_commands_are_executable(self, control_payload) -> None:
+        rack = harvest_galvastron(payload=control_payload)
+        assert rack.get("galvastron_list").effective_mutates is False
+
+    def test_mutating_commands_carry_an_affirmation_knob(self, control_payload) -> None:
+        rack = harvest_galvastron(payload=control_payload)
+        mutating = next(
+            p for n, p in rack.pedals.items() if p.effective_mutates and n != "galvastron_env"
+        )
+        assert "affirmation" in mutating.knob_names
+
+    def test_every_command_pedal_supplies_the_operator(self, control_payload) -> None:
+        # Both CLIs exit 4 without TRON_OPERATOR, so an emitted command that
+        # omits it would simply fail.
+        rack = harvest_galvastron(payload=control_payload)
+        for name, pedal in rack.pedals.items():
+            if name == "galvastron_env":
+                continue
+            assert "TRON_OPERATOR" in pedal.binding.env
+
+    def test_policy_path_is_set_explicitly(self, control_payload) -> None:
+        # findDefaultPath probes ./, ../ and ../../ only, never config/.
+        rack = harvest_galvastron(payload=control_payload)
+        pedal = rack.get("galvastron_list")
+        assert pedal.binding.env["GALVASTRON_DATA_POLICY"] == "{policy}"
+        assert pedal.knob("policy").default == "config/data-policy.json"
+
+    def test_bad_schema_is_refused(self) -> None:
+        from xobpm.harvest.galvastron import read_control_json  # noqa: F401
+
+        with pytest.raises(HarvestError):
+            harvest_galvastron(payload={"schema_version": "something.else.v9"})
+
+    def test_fixture_declares_the_expected_schema(self, control_payload) -> None:
+        assert control_payload["schema_version"] == CONTROL_SCHEMA
+
+
+class TestMangrove:
+    def test_harvests_every_registered_phase(self, registry_entries) -> None:
+        rack = harvest_mangrove(entries=registry_entries)
+        assert len(rack.pedals) == len(registry_entries)
+
+    def test_param_map_order_becomes_knob_order(self, registry_entries) -> None:
+        rack = harvest_mangrove(entries=registry_entries)
+        # clamp's param_map is ["min_val", "max_val"]; order is load-bearing
+        # because it is how positional arguments map back.
+        assert rack.get("clamp").knob_names == ("min_val", "max_val")
+
+    def test_signature_types_become_knob_kinds(self, registry_entries) -> None:
+        rack = harvest_mangrove(entries=registry_entries)
+        assert rack.get("scale").knob("factor").kind == "float"
+
+    def test_signature_none_yields_no_knobs(self, registry_entries) -> None:
+        # Six phases are registered from apparat/__init__.py with signature=None,
+        # which bypasses validation entirely. xobpm does not invent knobs the
+        # registry never declared.
+        rack = harvest_mangrove(entries=registry_entries)
+        for name in ("initiate", "quantize", "combine", "render", "complete"):
+            assert rack.get(name).knobs == ()
+
+    def test_compliance_baseline_is_hard_marked_mutating(self, registry_entries) -> None:
+        # It writes LICENSE, NOTICE and TERMS_OF_ENGAGEMENT.md to disk.
+        rack = harvest_mangrove(entries=registry_entries)
+        assert rack.get("compliance_baseline").effective_mutates is True
+        assert "compliance_baseline" in KNOWN_MUTATING
+
+    def test_every_other_phase_is_read_only(self, registry_entries) -> None:
+        rack = harvest_mangrove(entries=registry_entries)
+        mutating = {n for n, p in rack.pedals.items() if p.effective_mutates}
+        assert mutating == set(KNOWN_MUTATING)
+
+    def test_phrase_template_reproduces_mangrove_syntax(self) -> None:
+        assert phrase_template("initiate", ()) == "initiate"
+        assert phrase_template("scale", (Knob(name="factor"),)) == "scale:{factor}"
+        assert (
+            phrase_template("clamp", (Knob(name="min_val"), Knob(name="max_val")))
+            == "clamp:{min_val},{max_val}"
+        )
+
+    def test_harvested_pedals_render_dispatchable_phrases(self, registry_entries) -> None:
+        rack = harvest_mangrove(entries=registry_entries)
+        assert rack.get("scale").binding.render({"factor": 1.5}) == "scale:1.5"
+        assert rack.get("clamp").binding.render({"min_val": 0.0, "max_val": 5.0}) == "clamp:0.0,5.0"
+
+    def test_dialect_is_recorded(self, registry_entries) -> None:
+        rack = harvest_mangrove(entries=registry_entries)
+        assert rack.get("scale").binding.dialect == "mangrove.phase"
+
+
+class TestTronHealth:
+    def test_bands_are_assigned_by_registration_index(self) -> None:
+        # Not by name. Inserting a probe in the first five re-bands the others.
+        assert [band_for_index(i) for i in range(6)] == [
+            "lo",
+            "lo",
+            "lo",
+            "mid",
+            "hi",
+            "mid",
+        ]
+
+    def test_defaults_match_the_source_not_its_comment(self) -> None:
+        # eq.go's header comment says HI defaults to 0; the code sets 96.
+        assert EQ_DEFAULTS["hi"] == 96
+        assert EQ_DEFAULTS["threshold"] == 64
+
+    def test_eq_pedal_exposes_all_six_knobs(self) -> None:
+        rack = harvest_tron_health(probes=("a", "b"))
+        assert set(rack.get("eq").knob_names) == {
+            "lo",
+            "mid",
+            "hi",
+            "master",
+            "threshold",
+            "skip",
+        }
+
+    def test_eq_knobs_are_bounded_to_the_midi_range(self) -> None:
+        rack = harvest_tron_health(probes=("a",))
+        for name in ("lo", "mid", "hi", "master", "threshold"):
+            knob = rack.get("eq").knob(name)
+            assert (knob.lo, knob.hi) == (0, 127)
+
+    def test_everything_harvested_here_is_read_only(self) -> None:
+        rack = harvest_tron_health(probes=("a",))
+        assert all(p.effective_mutates is False for p in rack.pedals.values())
+
+    def test_probe_names_reach_the_knob_documentation(self) -> None:
+        rack = harvest_tron_health(probes=("registry", "sites"))
+        assert "sites" in rack.get("eq").knob("skip").doc
+
+
+class TestAutomationHarvest:
+    def test_harvests_all_six_dsp_pedals(self) -> None:
+        from xobpm.harvest import harvest_automation
+        rack = harvest_automation()
+        assert len(rack.pedals) == 6
+        assert set(rack.names()) == {
+            "crossover",
+            "ping_pong_delay",
+            "reverb_shimmer",
+            "series_filter",
+            "spatial",
+            "thermal_washout",
+        }
+
+    def test_all_automation_pedals_are_read_only(self) -> None:
+        from xobpm.harvest import harvest_automation
+        rack = harvest_automation()
+        assert all(p.effective_mutates is False for p in rack.pedals.values())
+
+
+@pytest.mark.skipif(
+    not (galvastron_root() / "bin" / "galvastron").exists(),
+    reason="galvastron not built; run `make build` to exercise the live catalog",
+)
+def test_live_galvastron_matches_the_fixture_shape(control_payload) -> None:
+    live = harvest_galvastron()
+    fixture = harvest_galvastron(payload=control_payload)
+    assert set(live.names()) == set(fixture.names())
+
+
+@pytest.mark.skipif(
+    not mangrove_python().exists(),
+    reason="mangrove venv absent; run `uv sync` there to exercise the live registry",
+)
+def test_live_mangrove_matches_the_fixture_shape(registry_entries) -> None:
+    live = harvest_mangrove()
+    fixture = harvest_mangrove(entries=registry_entries)
+    assert set(live.names()) == set(fixture.names())

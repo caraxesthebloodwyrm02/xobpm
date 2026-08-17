@@ -1,0 +1,82 @@
+"""Locating the workspace and the packages xobpm harvests from.
+
+The workspace root is found by walking up from this file for a directory that
+holds both ``CLAUDE.md`` and ``code/project/repo`` — the two markers that
+identify this tree. ``XOBPM_WORKSPACE`` overrides the search.
+
+Nothing here asserts a path exists. Callers check, because the canonical volume
+this workspace projects from is removable and its state changes between sessions.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Final
+
+WORKSPACE_ENV: Final[str] = "XOBPM_WORKSPACE"
+
+_MARKERS: Final[tuple[str, ...]] = ("CLAUDE.md", "code/project/repo")
+
+
+class WorkspaceError(RuntimeError):
+    """The workspace root could not be located."""
+
+
+def workspace_root() -> Path:
+    """Resolve the workspace root, or raise with what was tried."""
+    override = os.environ.get(WORKSPACE_ENV)
+    if override:
+        root = Path(override).expanduser().resolve()
+        if not root.is_dir():
+            raise WorkspaceError(f"{WORKSPACE_ENV}={override} is not a directory")
+        return root
+
+    here = Path(__file__).resolve()
+    for candidate in here.parents:
+        if all((candidate / marker).exists() for marker in _MARKERS):
+            return candidate
+    raise WorkspaceError(
+        f"could not locate the workspace root above {here} "
+        f"(looked for {' and '.join(_MARKERS)}); set {WORKSPACE_ENV} to point at it"
+    )
+
+
+def repo(name: str) -> Path:
+    """Path to a package under ``code/project/repo/``."""
+    return workspace_root() / "code" / "project" / "repo" / name
+
+
+def galvastron_root() -> Path:
+    return repo("galvastron")
+
+
+def mangrove_root() -> Path:
+    return repo("mangrove")
+
+
+def mangrove_python() -> Path:
+    """mangrove's own interpreter.
+
+    Harvest shells out to this rather than importing mangrove in-process: the
+    package puts ``mangrove_platform/`` on ``sys.path``, so an in-process import
+    of ``mcp`` would resolve to mangrove's local package instead of the installed
+    distribution. A subprocess keeps that contained.
+    """
+    return mangrove_root() / ".venv" / "bin" / "python"
+
+
+def is_inside_workspace(path: Path) -> bool:
+    """Whether ``path`` resolves inside the workspace.
+
+    Used to bound what the executor is willing to invoke.
+    """
+    try:
+        root = workspace_root()
+    except WorkspaceError:
+        return False
+    try:
+        path.resolve().relative_to(root)
+    except ValueError:
+        return False
+    return True
