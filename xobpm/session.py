@@ -151,15 +151,17 @@ class LiveSession:
         health = self.health.health
         stress = 1.0 - min(trust, health)  # 0.0 (healthy) -> 1.0 (critically degraded)
 
-        # 1. Exponential Backoff Modulation
+        # 1. Exponential Backoff & Dynamic Rate Limit Modulation
         if stress > 0.05:
-            # Backoff delay expands exponentially with stress up to max_backoff_s
-            # Scaled so that at stress = 1.0, backoff hits max_backoff_s
-            backoff_delay = self.routing.base_backoff_s * math.pow(self.routing.max_backoff_s / self.routing.base_backoff_s, stress)
+            # Backoff delay expands exponentially with stress up to max_backoff_s with multiplier scaling
+            backoff_delay = self.routing.base_backoff_s * math.pow(
+                self.routing.max_backoff_s / self.routing.base_backoff_s,
+                math.pow(stress, self.routing.backoff_exponent / 2.0),
+            )
             self.routing.current_backoff_delay_s = min(self.routing.max_backoff_s, round(backoff_delay, 4))
 
-            # Rate limit contracts quadratically / exponentially
-            rps_factor = max(0.0, math.pow(1.0 - stress, 2.0))
+            # Rate limit contracts dynamically with exponent dampening
+            rps_factor = max(0.0, math.pow(1.0 - stress, self.routing.backoff_exponent))
             self.routing.current_rate_limit_rps = max(
                 self.routing.min_rate_limit_rps,
                 round(self.routing.base_rate_limit_rps * rps_factor, 1)
