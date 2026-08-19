@@ -92,6 +92,12 @@ class ApparatWiringEngine:
         )
 
         if gov_result.verdict == ClassificationVerdict.DENY_UNSAFE:
+            # Apply dynamic misconduct penalty reflection to live session
+            self.session.modulate_health(
+                delta_health=-0.25,
+                delta_trust=-0.35,
+                reason=f"MISCONDUCT_DENIED: {'; '.join(gov_result.reasons)}",
+            )
             elapsed_ms = (time.perf_counter() - start_time) * 1000.0
             return ApparatExecutionReport(
                 pipeline_id=pipeline_id,

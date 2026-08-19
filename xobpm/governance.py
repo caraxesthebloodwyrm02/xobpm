@@ -172,20 +172,23 @@ class PatternClassifier:
                 reasons=reasons,
             )
 
-        # 4. Dangerous Shell / Command Injection Pattern Guard
+        # 4. Misconduct & Dangerous Pattern Guard (Redirection, Exfiltration, Injection, High-Entropy Drift)
         dangerous_patterns = [
-            "__import__", "eval(", "exec(", "os.system", "subprocess", "rm -rf", ";", "|", "`", "$("
+            "__import__", "eval(", "exec(", "os.system", "subprocess", "rm -rf", ";", "|", "`", "$(",
+            "--redirect", "--temp-out", "--leak-tests", "--share-collection", "exfiltrate",
         ]
         intent_lower = raw_intent.lower()
-        if any(p in intent_lower for p in dangerous_patterns):
-            reasons.append("Prohibited shell or dynamic code execution pattern detected in intent.")
+        matched_misconduct = [p for p in dangerous_patterns if p in intent_lower]
+
+        if matched_misconduct:
+            reasons.append(f"Misconduct policy violation: Prohibited pattern detected {matched_misconduct}.")
             recognition = RecognitionFactor(
                 source_id=source_id,
                 confidence=0.0,
                 noise_metric=noise_metric,
                 depth=depth,
                 is_trusted=False,
-                details="Hostile code execution signature",
+                details=f"Hostile execution signature / Misconduct: {', '.join(matched_misconduct)}",
             )
             return GovernedCallResult(
                 call_id=call_id,
