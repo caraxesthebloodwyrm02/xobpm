@@ -67,6 +67,13 @@ class TestDescribe:
         assert "xobpm scan" in err.getvalue()
 
 
+class TestResolve:
+    def test_missing_explicit_rack_is_bad_input(self, captured, tmp_path: Path) -> None:
+        _, err = captured
+        assert run(["resolve", "tweak @reverb", "--rack", str(tmp_path / "absent.json")]) == cli.EXIT_BAD_INPUT
+        assert "xobpm scan" in err.getvalue()
+
+
 class TestFrames:
     def test_reports_the_count(self, captured, rack_file: Path) -> None:
         out, _ = captured

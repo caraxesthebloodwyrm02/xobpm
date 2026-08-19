@@ -80,12 +80,18 @@ _USER_ERRORS = (
 
 
 def _rack_path(args: argparse.Namespace) -> Path:
-    return Path(getattr(args, "rack", None) or os.environ.get(RACK_ENV) or DEFAULT_RACK)
+    rack_arg = getattr(args, "rack", None)
+    if rack_arg is not None:
+        return Path(rack_arg)
+    env_rack = os.environ.get(RACK_ENV)
+    if env_rack is not None:
+        return Path(env_rack)
+    return Path(DEFAULT_RACK)
 
 
 def _load_rack(args: argparse.Namespace) -> Rack:
     path = _rack_path(args)
-    if not path.exists():
+    if not path.is_file():
         raise PatchError(
             f"no rack at {path}. Run `xobpm scan` first, or point --rack at one."
         )
@@ -95,17 +101,20 @@ def _load_rack(args: argparse.Namespace) -> Rack:
 def _boards(args: argparse.Namespace) -> list[Board]:
     """Resolve the requested board(s) from --chain or --rig."""
     max_frames = getattr(args, "max_frames", None)
-    if getattr(args, "chain", None):
+    chain_arg = getattr(args, "chain", None)
+    if chain_arg is not None:
         return [
             Board.from_chain(
                 "chain",
-                args.chain,
+                chain_arg,
                 max_frames=DEFAULT_MAX_FRAMES if max_frames is None else max_frames,
             )
         ]
-    if getattr(args, "rig", None):
-        rig: Rig = load_rig(args.rig)
-        boards = [rig.board(args.board)] if getattr(args, "board", None) else list(rig.boards)
+    rig_arg = getattr(args, "rig", None)
+    if rig_arg is not None:
+        rig: Rig = load_rig(rig_arg)
+        board_arg = getattr(args, "board", None)
+        boards = [rig.board(board_arg)] if board_arg is not None else list(rig.boards)
         if max_frames is not None:
             for board in boards:
                 board.max_frames = max_frames
@@ -443,10 +452,13 @@ def cmd_resolve(args: argparse.Namespace) -> int:
     from .automation import build_automation_rack
 
     rack = None
-    try:
+    if getattr(args, "rack", None) is not None:
         rack = _load_rack(args)
-    except Exception:
-        rack = build_automation_rack()
+    else:
+        try:
+            rack = _load_rack(args)
+        except Exception:
+            rack = build_automation_rack()
 
     resolver = IntentResolver(rack=rack)
     plan = resolver.resolve(args.prompt)

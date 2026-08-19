@@ -52,6 +52,8 @@ extend-exclude = [
     "verify_interface_parameters.py",
     "debug_step_by_step_harness.py",
     "step_parameters_one_by_one.py",
+    "debug_paths.py",
+    "verify_pipeline_full.py",
 ]
 
 [tool.ruff.lint]
