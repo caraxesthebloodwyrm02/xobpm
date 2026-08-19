@@ -18,7 +18,7 @@ def run_tests():
     print("=" * 80)
     print("RUNNING xobpm INTERFACE PARAMETER STANDARDIZATION TESTS (STANDALONE)")
     print("=" * 80)
-    
+
     rack = build_automation_rack()
 
     print("▶ [1] Testing Pedal Registration and Knob Names...")
@@ -167,12 +167,12 @@ def run_tests():
     # Test MCP server & JSON-RPC 2.0 Protocol
     mcp_srv = XobpmMcpServer(engine=eng)
     assert len(mcp_srv.get_tool_definitions()) == 5
-    
+
     # JSON-RPC 2.0 initialize handshake
     init_res = mcp_srv.handle_jsonrpc_message({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
     assert init_res["result"]["protocolVersion"] == "2024-11-05"
     assert "tools" in init_res["result"]["capabilities"]
-    
+
     # JSON-RPC 2.0 tools/call envelope
     call_res = mcp_srv.handle_jsonrpc_message({
         "jsonrpc": "2.0",
@@ -182,7 +182,7 @@ def run_tests():
     })
     assert call_res["result"]["isError"] is False
     assert "metrics" in call_res["result"]["content"][0]["text"]
-    
+
     # JSON-RPC 2.0 resources/read
     res_read = mcp_srv.handle_jsonrpc_message({
         "jsonrpc": "2.0",
@@ -195,7 +195,7 @@ def run_tests():
 
     print("▶ [8] Testing Regression & Determinism Baselines (Float Stability & Knob Bounds)...")
     from xobpm import ExpSweep, Knob, KnobRangeError, KnobTypeError
-    
+
     # Float reproducibility & precision
     sw1 = ExpSweep(lo=20.0, hi=20000.0, n=5).values()
     sw2 = ExpSweep(lo=20.0, hi=20000.0, n=5).values()
@@ -214,11 +214,11 @@ def run_tests():
     print("▶ [9] Testing End-to-End Integration (Apparat Pipeline + Rollback Restoration)...")
     eng = ApparatWiringEngine()
     initial_radius = eng.session.dsp.radius
-    
+
     # Run mutating pipeline
     pipe_rep = eng.run_governed_pipeline("spatial:radius=8000/series_filter:lpf_cutoff=500", mutating=True)
     assert pipe_rep.rollback_token_id is not None
-    
+
     # Rollback via token
     restored = eng.ledger.rollback(pipe_rep.rollback_token_id)
     assert restored is not None
@@ -228,7 +228,7 @@ def run_tests():
     print("▶ [10] Testing EasyEffects JSON Preset Generation & PipeWire Rerouting...")
     import json
     from xobpm import Board, EasyEffectsPresetGenerator, PipeWireLinkManager, emit
-    
+
     # Test preset emission
     b_dsp = Board.from_chain("dsp_board", "series_filter:lpf_cutoff=800/reverb_shimmer:decay=8.5,wet_dry=0.75")
     frames_dsp = b_dsp.resolve(eng.rack)
@@ -237,7 +237,7 @@ def run_tests():
     assert len(presets) == 1
     assert presets[0]["output"]["filter#1"]["frequency"] == 800.0
     assert presets[0]["output"]["reverberation"]["decay-time"] == 8.5
-    
+
     # Test PipeWire failover plan
     pw_cmds = PipeWireLinkManager.build_failover_plan("xobpm-test", "pri-sink", "fb-sink")
     assert len(pw_cmds) == 4
@@ -247,7 +247,7 @@ def run_tests():
 
     print("▶ [11] Testing Gemini Interactions API & Gemini Live API Bridges...")
     from xobpm import GeminiInteractionsBridge, GeminiLiveApiBridge
-    
+
     # 1. Interactions API function declarations
     g_inter = GeminiInteractionsBridge()
     decls = g_inter.get_function_declarations()
@@ -260,7 +260,7 @@ def run_tests():
     cfg = g_live.build_live_connect_config(voice_name="Puck")
     assert cfg["model"] == "gemini-3.1-flash-live-preview"
     assert cfg["generationConfig"]["responseModalities"] == ["AUDIO"]
-    
+
     live_status = g_live.adapt_streaming_to_health_stress(-0.75, -0.75)
     assert live_status["rate_limit_rps"] < 100
     assert live_status["circuit_state"] == "OPEN"
@@ -268,7 +268,7 @@ def run_tests():
 
     print("▶ [12] Testing Error Handling, Security Injections & Double-Rollback Prevention...")
     from xobpm import BoardError, ChainError, KnobRangeError, KnobTypeError
-    
+
     # 1. DSL out-of-bounds error traps
     try:
         Board.from_chain("err_min", "spatial:radius=0.5").resolve(eng.rack)
@@ -294,15 +294,15 @@ def run_tests():
 
     print("▶ [13] Testing Upgraded Filter Clamping & Dynamic Session Routing Rules...")
     from xobpm.session import create_live_session, CircuitState
-    
+
     # 1. Test Filter Clamping
     session_13 = create_live_session("live-master-13")
     eng_13 = ApparatWiringEngine(session=session_13)
-    
+
     # Stressed state (decay health to 0.20, stress = 0.80)
     session_13.health.health = 0.20
     session_13.health.trust = 0.20
-    
+
     report_stressed = eng_13.run_governed_pipeline(
         chain_dsl="series_filter:lpf_cutoff=18000.0",
         source_id="test",
@@ -311,21 +311,21 @@ def run_tests():
     clamped_lpf = report_stressed.output_frames[0]["series_filter"]["lpf_cutoff"]
     assert clamped_lpf <= 2000.0
     assert clamped_lpf > 650.0
-    
+
     # 2. Test Consecutive Error Trip Rule
     session_13.health.consecutive_errors = 3
     event_trip = session_13._apply_dynamic_space_creation_policy("consecutive_failures")
     assert event_trip["circuit_state"] == CircuitState.OPEN.value
     assert event_trip["active_route"] == "node://safe-standby-buffer-09"
     assert event_trip["crossfader"] == 1.0
-    
+
     # 3. Test Network Penalty Adjustment
     session_13.health.consecutive_errors = 0
     session_13.health.health = 1.0
     session_13.health.trust = 1.0
     session_13.health.packet_loss_pct = 20.0  # 20% packet loss
     session_13.health.jitter_ms = 15.0       # 15ms jitter
-    
+
     event_net = session_13._apply_dynamic_space_creation_policy("net_anomaly")
     assert event_net["circuit_state"] == CircuitState.HALF_OPEN.value
     assert "probe=true" in event_net["active_route"]
@@ -333,20 +333,20 @@ def run_tests():
 
     print("▶ [14] Testing Emerging Invariants (Extreme Loss, Wave Sweeps & Overflow Traps)...")
     from xobpm import WaveSweep
-    
+
     # 1. Triangle & Sawtooth sweeps
     tri = WaveSweep(shape="tri", lo=0.0, hi=10.0, n=5)
     assert tri.values() == [0.0, 5.0, 10.0, 5.0, 0.0]
     saw = WaveSweep(shape="saw", lo=0.0, hi=9.0, n=4)
     assert saw.values() == [0.0, 3.0, 6.0, 9.0]
-    
+
     # 2. Cartesian Overflow Trap (16 x 16 x 2 = 512 > 256)
     try:
         Board.from_chain("overflow", "spatial:radius=25^5000@16/series_filter:lpf_cutoff=20000^800@16/crossover:split_freq=60~240@2").resolve(eng.rack)
         assert False, "Expected BoardError on 512 frames"
     except BoardError:
         pass
-        
+
     # 3. Extreme Loss Stress Clamping
     session_14 = create_live_session("live-master-14")
     session_14.health.packet_loss_pct = 99.0

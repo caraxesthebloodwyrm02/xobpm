@@ -106,6 +106,7 @@ class XobpmApiServer:
         self._routes[("POST", "/api/session/health")] = self.handle_modulate_health
         self._routes[("POST", "/api/session/recover")] = self.handle_recover_session
         self._routes[("POST", "/api/chain/resolve")] = self.handle_resolve_chain
+        self._routes[("POST", "/api/intent/resolve")] = self.handle_resolve_intent
 
         # Governance & Apparat MCP Routes
         self._routes[("GET", "/api/governance/matrix")] = self.handle_governance_matrix
@@ -250,6 +251,26 @@ class XobpmApiServer:
                 "frames": [f.to_dict() for f in frames],
             })
         except (ChainError, BoardError) as exc:
+            return HttpResponse.json({"error": str(exc)}, status=422)
+
+    async def handle_resolve_intent(self, request: HttpRequest) -> HttpResponse:
+        """Resolves a natural language prompt into a structured parameter modulation plan."""
+        from .resolver import IntentResolver, ResolverError
+
+        try:
+            body = request.json()
+        except ValueError as exc:
+            return HttpResponse.json({"error": str(exc)}, status=400)
+
+        prompt = body.get("prompt")
+        if not prompt:
+            return HttpResponse.json({"error": "missing required 'prompt' parameter in request body"}, status=400)
+
+        resolver = IntentResolver(rack=self.rack)
+        try:
+            plan = resolver.resolve(prompt)
+            return HttpResponse.json(plan.to_dict())
+        except ResolverError as exc:
             return HttpResponse.json({"error": str(exc)}, status=422)
 
     async def handle_get_telemetry(self, request: HttpRequest) -> HttpResponse:

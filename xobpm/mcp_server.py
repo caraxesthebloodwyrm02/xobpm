@@ -104,11 +104,30 @@ class XobpmMcpServer:
                     "properties": {},
                 },
             },
+            {
+                "name": "xobpm_resolve_intent",
+                "description": "Translates a natural language user prompt (e.g. 'tweak the @reverb and get some space', 'cut low end with @filter') into a structured parameter modulation plan without rewriting code.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "prompt": {"type": "string", "description": "Natural language instruction to resolve."},
+                    },
+                    "required": ["prompt"],
+                },
+            },
         ]
 
     def handle_tool_call(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Dispatches an incoming MCP tool invocation to its corresponding governance handler."""
-        if tool_name == "apparat_classify_call":
+        if tool_name == "xobpm_resolve_intent":
+            from .resolver import IntentResolver
+
+            prompt = arguments.get("prompt", "")
+            resolver = IntentResolver(rack=self.engine.rack)
+            plan = resolver.resolve(prompt)
+            return plan.to_dict()
+
+        elif tool_name == "apparat_classify_call":
             intent = arguments.get("intent", "")
             params = arguments.get("parameters", {})
             source_id = arguments.get("source_id", "operator://console")

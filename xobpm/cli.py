@@ -33,6 +33,7 @@ from .knob import KnobError
 from .patch import PatchError, Rig, load_rack, load_rig, save_rack
 from .paths import WorkspaceError
 from .pedal import PedalError, Rack
+from .resolver import IntentResolver, ResolverError
 from .run import DEFAULT_TIMEOUT, run_frames
 
 
@@ -73,17 +74,24 @@ _USER_ERRORS = (
     KnobError,
     PatchError,
     PedalError,
+    ResolverError,
     WorkspaceError,
 )
 
 
 def _rack_path(args: argparse.Namespace) -> Path:
-    return Path(getattr(args, "rack", None) or os.environ.get(RACK_ENV) or DEFAULT_RACK)
+    rack_arg = getattr(args, "rack", None)
+    if rack_arg is not None:
+        return Path(rack_arg)
+    env_rack = os.environ.get(RACK_ENV)
+    if env_rack is not None:
+        return Path(env_rack)
+    return Path(DEFAULT_RACK)
 
 
 def _load_rack(args: argparse.Namespace) -> Rack:
     path = _rack_path(args)
-    if not path.exists():
+    if not path.is_file():
         raise PatchError(
             f"no rack at {path}. Run `xobpm scan` first, or point --rack at one."
         )
@@ -93,17 +101,20 @@ def _load_rack(args: argparse.Namespace) -> Rack:
 def _boards(args: argparse.Namespace) -> list[Board]:
     """Resolve the requested board(s) from --chain or --rig."""
     max_frames = getattr(args, "max_frames", None)
-    if getattr(args, "chain", None):
+    chain_arg = getattr(args, "chain", None)
+    if chain_arg is not None:
         return [
             Board.from_chain(
                 "chain",
-                args.chain,
+                chain_arg,
                 max_frames=DEFAULT_MAX_FRAMES if max_frames is None else max_frames,
             )
         ]
-    if getattr(args, "rig", None):
-        rig: Rig = load_rig(args.rig)
-        boards = [rig.board(args.board)] if getattr(args, "board", None) else list(rig.boards)
+    rig_arg = getattr(args, "rig", None)
+    if rig_arg is not None:
+        rig: Rig = load_rig(rig_arg)
+        board_arg = getattr(args, "board", None)
+        boards = [rig.board(board_arg)] if board_arg is not None else list(rig.boards)
         if max_frames is not None:
             for board in boards:
                 board.max_frames = max_frames
@@ -437,6 +448,38 @@ def cmd_pipewire(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_resolve(args: argparse.Namespace) -> int:
+    from .automation import build_automation_rack
+
+    rack = None
+    if getattr(args, "rack", None) is not None:
+        rack = _load_rack(args)
+    else:
+        try:
+            rack = _load_rack(args)
+        except Exception:
+            rack = build_automation_rack()
+
+    resolver = IntentResolver(rack=rack)
+    plan = resolver.resolve(args.prompt)
+
+    if getattr(args, "json", False):
+        print(json.dumps(plan.to_dict(), indent=2), file=stdout)
+    else:
+        print(plan.format_plan_preview(), file=stdout)
+
+    if getattr(args, "execute", False):
+        board = Board.from_chain("resolved_chain", plan.chain_dsl)
+        frames = board.resolve(rack)
+        results = run_frames(board, rack, frames)
+        for res in results:
+            for act in res.actions:
+                status_icon = "✓" if act.status == "executed" else "⏸"
+                print(f"{status_icon} [{act.pedal}] ({act.status}): {act.detail}", file=stdout)
+
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="xobpm",
@@ -453,6 +496,13 @@ def build_parser() -> argparse.ArgumentParser:
         p.add_argument("--rig", help="rig TOML holding one or more boards")
         p.add_argument("--board", help="board name within the rig (default: all)")
         p.add_argument("--max-frames", type=int, default=None, help="cap on resolved frames")
+
+    p_resolve = sub.add_parser("resolve", help="resolve a semantic natural language prompt into a parameter modulation plan")
+    p_resolve.add_argument("prompt", help="natural language prompt, e.g. 'tweak the @reverb and get some space'")
+    p_resolve.add_argument("--json", action="store_true", help="output plan preview as JSON")
+    p_resolve.add_argument("--execute", action="store_true", help="execute resolved read-only frames")
+    add_rack(p_resolve)
+    p_resolve.set_defaults(func=cmd_resolve)
 
     p_serve = sub.add_parser("serve", help="run the async REST API server")
     p_serve.add_argument("--host", default="127.0.0.1", help="host to bind to (default: 127.0.0.1)")

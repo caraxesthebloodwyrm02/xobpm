@@ -54,7 +54,7 @@ class TestMcpJsonRpcProtocol:
         list_res = server.handle_jsonrpc_message(list_req)
         assert list_res is not None
         tools = list_res["result"]["tools"]
-        assert len(tools) == 5
+        assert len(tools) == 6
         for t in tools:
             assert "inputSchema" in t
             assert "name" in t

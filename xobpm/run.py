@@ -11,7 +11,8 @@ and falls back to "mutates" wherever the answer is not provably no.
 Three further bounds on what can run:
 
 * ``argv`` is always a list; nothing is ever run with ``shell=True``.
-* The executable must resolve inside the workspace.
+* The executable must resolve inside the workspace — and so must the module
+  holding a ``python`` binding's callable. Both paths enforce it.
 * ``json`` bindings are never executed. Applying a config patch is an operator
   action, and xobpm only ever emits those.
 """
@@ -266,6 +267,26 @@ def _run_python(action: dict[str, Any]) -> ActionResult:
         return ActionResult(
             pedal=pedal, kind="python", status="failed", detail=f"cannot import {module_name}: {exc}"
         )
+
+    # Same bound as argv: xobpm invokes nothing that lives outside the workspace.
+    # A module with no __file__ is a builtin or namespace package and cannot be
+    # located, so it is refused rather than assumed safe.
+    module_file = getattr(module, "__file__", None)
+    if module_file is None:
+        return ActionResult(
+            pedal=pedal,
+            kind="python",
+            status="failed",
+            detail=f"refusing to call {target!r}: {module_name} is a built-in or namespace package with no on-disk location",
+        )
+    if not is_inside_workspace(Path(module_file)):
+        return ActionResult(
+            pedal=pedal,
+            kind="python",
+            status="failed",
+            detail=f"refusing to call {target!r}: {module_name} resolves to {module_file}, outside the workspace",
+        )
+
     func = getattr(module, attr, None)
     if func is None or not callable(func):
         return ActionResult(
