@@ -50,6 +50,7 @@ from .binding import (
     binding_from_dict,
 )
 from .board import DEFAULT_MAX_FRAMES, Board, BoardError, Frame
+from .callables import FX_SOURCE, FxError, dotted_target, executable_report, fx_pedal
 from .chain import ChainError, Step, parse_chain, parse_step, render_chain
 from .dsp_adapter import EasyEffectsPresetGenerator, PipeWireLinkManager
 from .emit import EmitError, actions_for, emit
@@ -67,6 +68,7 @@ from .knob import Knob, KnobError, KnobRangeError, KnobTypeError
 from .mcp_server import XobpmMcpServer
 from .patch import PatchError, Rig, load_rack, load_rig, save_rack, save_rig
 from .pedal import Pedal, PedalError, Rack
+from .resolver import IntentResolutionPlan, IntentResolver, ResolverError, resolve_intent
 from .run import FrameResult, classify, run_frames
 from .session import (
     AudioDSPParams,
@@ -80,6 +82,7 @@ from .sweep import ExpSweep, LinearSweep, SetSweep, Sweep, SweepError, WaveSweep
 
 __all__ = [
     "DEFAULT_MAX_FRAMES",
+    "FX_SOURCE",
     "ApparatExecutionReport",
     "ApparatPhase",
     "ApparatWiringEngine",
@@ -100,12 +103,15 @@ __all__ = [
     "ExpSweep",
     "Frame",
     "FrameResult",
+    "FxError",
     "GeminiInteractionsBridge",
     "GeminiLiveApiBridge",
     "GovernanceLedger",
     "GovernedCallResult",
     "HttpRequest",
     "HttpResponse",
+    "IntentResolutionPlan",
+    "IntentResolver",
     "JsonBinding",
     "Knob",
     "KnobError",
@@ -123,6 +129,7 @@ __all__ = [
     "PythonBinding",
     "Rack",
     "RecognitionFactor",
+    "ResolverError",
     "ReversibilityLevel",
     "Rig",
     "RollbackToken",
@@ -144,8 +151,11 @@ __all__ = [
     "build_sunrise_washout_board",
     "classify",
     "create_live_session",
+    "dotted_target",
     "emit",
+    "executable_report",
     "fx",
+    "fx_pedal",
     "load_rack",
     "load_rig",
     "make_crossover_pedal",
@@ -157,6 +167,7 @@ __all__ = [
     "parse_chain",
     "parse_step",
     "render_chain",
+    "resolve_intent",
     "run_api_server",
     "run_frames",
     "save_rack",

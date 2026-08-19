@@ -15,13 +15,14 @@ class TestGeminiInteractionsBridge:
     def test_function_declarations_conformance(self) -> None:
         bridge = GeminiInteractionsBridge()
         declarations = bridge.get_function_declarations()
-        assert len(declarations) == 5
+        assert len(declarations) == 6
         names = {d["name"] for d in declarations}
         assert "apparat_classify_call" in names
         assert "apparat_execute_pipeline" in names
         assert "apparat_hitl_decision" in names
         assert "apparat_rollback" in names
         assert "apparat_governance_matrix" in names
+        assert "xobpm_resolve_intent" in names
 
         for decl in declarations:
             assert "name" in decl

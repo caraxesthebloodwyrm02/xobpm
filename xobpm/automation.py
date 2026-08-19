@@ -13,6 +13,7 @@ from typing import Any
 
 from .binding import PhraseBinding
 from .board import Board, Frame
+from .callables import FxError, executable_report, fx_pedal
 from .emit import emit_plan
 from .knob import Knob
 from .pedal import Pedal, Rack
@@ -253,6 +254,59 @@ class AutomationController:
         frames = self.resolve_board(board)
         return run_frames(board, self.rack, frames, timeout=timeout)
 
+    # -------------------------------------------------------------------------
+    # Custom callables — registering functions onto the executable surface
+    # -------------------------------------------------------------------------
+
+    def register(
+        self,
+        name: str,
+        target: Any,
+        *,
+        knobs: tuple[Knob, ...] | list[Knob] = (),
+        doc: str = "",
+        mutates: bool | None = None,
+    ) -> Pedal:
+        """Register a callable as a pedal on this rack.
+
+        ``target`` is either a ``"module:callable"`` string or a module-level
+        callable, which is verified to round-trip before the pedal is built.
+        Once registered the pedal is addressable from the chain DSL like any
+        other, which is what makes it usable inside a governed pipeline.
+
+        ``mutates`` is not inferred. Omit it and the pedal mutates, so any frame
+        containing it defers — see :mod:`xobpm.callables`.
+
+        Raises:
+            FxError: the target cannot be addressed.
+            PedalError: the rack already holds a pedal of this name.
+        """
+        pedal = fx_pedal(name, target, knobs=knobs, doc=doc, mutates=mutates)
+        self.rack.add(pedal)
+        return pedal
+
+    def executable(self) -> list[dict[str, Any]]:
+        """The executable list: which pedals would run, and why the rest would not."""
+        return executable_report(self.rack)
+
+    def plan_call(self, name: str, **values: Any) -> dict[str, Any]:
+        """Render one registered pedal's call descriptor without performing it.
+
+        The inspect-before-you-run counterpart to :meth:`run_board`. Values are
+        coerced through the pedal's knobs, so a range violation surfaces here
+        rather than inside the callable.
+        """
+        pedal = self.rack.get(name)
+        if pedal.binding is None or pedal.binding.kind != "python":
+            raise FxError(f"pedal {name!r} is not a python-bound callable")
+        coerced = pedal.coerce({**{k.name: k.default for k in pedal.knobs
+                                   if k.default is not None}, **values})
+        return {
+            "pedal": pedal.name,
+            "executable": not pedal.effective_mutates,
+            **pedal.binding.render(coerced),
+        }
+
     def generate_thermal_washout_board(
         self,
         start_elevation: float = -2.5,
@@ -348,6 +402,21 @@ class AutomationController:
         return frames
 
 
-def fx() -> AutomationController:
-    """Standard entrypoint for xobpm automation: from xobpm import fx."""
-    return AutomationController()
+def fx(rack: Rack | None = None) -> AutomationController:
+    """Standard entrypoint for xobpm automation: ``from xobpm import fx``.
+
+    Returns a controller over the six built-in DSP pedals, or over ``rack`` if
+    one is supplied — pass a harvested rack to drive galvastron, mangrove or
+    tron-health through the same surface.
+
+    Custom callables join it by registration::
+
+        ctrl = fx()
+        ctrl.register("summarise", my_module.summarise,
+                      knobs=(Knob("limit", kind="int", lo=1, hi=100, default=10),),
+                      mutates=False)
+        ctrl.executable()          # what would actually run
+        ctrl.plan_call("summarise", limit=25)   # inspect the call, run nothing
+        ctrl.run_board(Board.from_chain("b", "summarise:limit=25"))
+    """
+    return AutomationController(rack)
