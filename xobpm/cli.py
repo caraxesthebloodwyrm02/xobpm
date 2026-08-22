@@ -61,6 +61,7 @@ EXIT_OK = 0
 EXIT_FAILURE = 1
 EXIT_BAD_INPUT = 2
 EXIT_ALL_DEFERRED = 3
+EXIT_INTERNAL_FAIL = 1
 
 RACK_ENV = "XOBPM_RACK"
 DEFAULT_RACK = "rack.json"
@@ -267,6 +268,38 @@ def cmd_serve(args: argparse.Namespace) -> int:
     port = int(getattr(args, "port", 8080))
     run_api_server(host=host, port=port)
     return EXIT_OK
+
+
+def cmd_workflow(args: argparse.Namespace) -> int:
+    """Run baseline verification and state reconciliation workflow."""
+    from .workflow_adapter import run_pipeline_workflow
+
+    smoothing = getattr(args, "smoothing", 0.75)
+    fail_fast = not getattr(args, "no_fail_fast", False)
+    emit_json = getattr(args, "json", False)
+    target_node = getattr(args, "node", None)
+    interaction = getattr(args, "check_interaction", None)
+
+    report = run_pipeline_workflow(
+        smoothing=smoothing,
+        fail_fast=fail_fast,
+        target_node=target_node,
+        check_interaction=interaction,
+    )
+
+    if emit_json or not sys.stdout.isatty():
+        print(json.dumps(report, indent=2), file=stdout)
+    else:
+        status_tag = "PASSED" if report.get("success", report.get("ecosystem_healthy", report.get("allowed", False))) else "FAILED"
+        wf_name = report.get("workflow_name", report.get("workflow", "WorkspacePipeline"))
+        print(f"Workflow: {wf_name} [{status_tag}]", file=stdout)
+        if "duration_ms" in report:
+            print(f"Duration: {report.get('duration_ms')}ms", file=stdout)
+        if "message" in report:
+            print(f"Verdict: {report.get('message')}", file=stdout)
+
+    is_ok = report.get("success", report.get("ecosystem_healthy", report.get("allowed", False)))
+    return EXIT_OK if is_ok else EXIT_INTERNAL_FAIL
 
 
 def cmd_mcp(args: argparse.Namespace) -> int:
@@ -570,6 +603,41 @@ def build_parser() -> argparse.ArgumentParser:
     p_pw.add_argument("--primary", default="alsa_output.pci-primary", help="primary sink name")
     p_pw.add_argument("--fallback", default="alsa_output.pci-fallback", help="fallback sink name")
     p_pw.set_defaults(func=cmd_pipewire)
+
+    # workflow
+    p_wf = sub.add_parser(
+        "workflow",
+        help="execute the baseline workspace pipeline workflow",
+        description="Runs baseline verification and equilibrium state reconciliation.",
+    )
+    p_wf.add_argument(
+        "--smoothing",
+        type=float,
+        default=0.75,
+        help="Dampening / smoothing factor (0.0 to 1.0, default 0.75)",
+    )
+    p_wf.add_argument(
+        "--no-fail-fast",
+        action="store_true",
+        help="Continue running subsequent steps even if a required step fails",
+    )
+    p_wf.add_argument(
+        "--json",
+        action="store_true",
+        help="Output structured JSON report",
+    )
+    p_wf.add_argument(
+        "--node",
+        choices=["galvastron", "mangrove", "xobpm", "playground", "sovereign_vault", "daft_punk_dsp"],
+        help="Target specific tree node for granular calibration",
+    )
+    p_wf.add_argument(
+        "--check-interaction",
+        nargs=3,
+        metavar=("SRC", "TGT", "CHANNEL"),
+        help="Validate channel rules between two nodes (e.g. xobpm mangrove subprocess)",
+    )
+    p_wf.set_defaults(func=cmd_workflow)
 
     return parser
 

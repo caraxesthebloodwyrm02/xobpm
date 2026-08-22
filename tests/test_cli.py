@@ -234,3 +234,29 @@ class TestShippedBoards:
         assert rig.boards
         for board in rig.boards:
             assert board.render_chain()
+
+
+class TestWorkflowCommand:
+    """Validate workflow CLI parsing, state shaping, and interaction checks."""
+
+    def test_workflow_sweep_json(self, captured) -> None:
+        out, _ = captured
+        code = run(["workflow", "--json", "--smoothing", "0.5"])
+        assert code == cli.EXIT_OK
+        data = json.loads(out.getvalue())
+        assert data.get("ecosystem_healthy") is True
+        assert "reconciled_global_state" in data
+
+    def test_workflow_interaction_check(self, captured) -> None:
+        out, _ = captured
+        code = run(["workflow", "--check-interaction", "xobpm", "mangrove", "subprocess", "--json"])
+        assert code == cli.EXIT_OK
+        data = json.loads(out.getvalue())
+        assert data.get("allowed") is True
+
+    def test_workflow_forbidden_interaction_check(self, captured) -> None:
+        out, _ = captured
+        code = run(["workflow", "--check-interaction", "xobpm", "mangrove", "python_import", "--json"])
+        assert code == cli.EXIT_BAD_INPUT or code == cli.EXIT_INTERNAL_FAIL
+        data = json.loads(out.getvalue())
+        assert data.get("allowed") is False

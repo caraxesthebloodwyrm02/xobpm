@@ -79,6 +79,7 @@ from .session import (
     create_live_session,
 )
 from .sweep import ExpSweep, LinearSweep, SetSweep, Sweep, SweepError, WaveSweep
+from .workflow_adapter import run_pipeline_workflow
 
 __all__ = [
     "DEFAULT_MAX_FRAMES",
@@ -170,6 +171,7 @@ __all__ = [
     "resolve_intent",
     "run_api_server",
     "run_frames",
+    "run_pipeline_workflow",
     "save_rack",
     "save_rig",
 ]

@@ -119,6 +119,8 @@ class XobpmApiServer:
         self._routes[("POST", "/api/mcp/messages")] = self.handle_mcp_jsonrpc
         self._routes[("GET", "/api/mcp/tools")] = self.handle_mcp_tools
         self._routes[("POST", "/api/mcp/call")] = self.handle_mcp_call
+        self._routes[("GET", "/api/workflow")] = self.handle_get_workflow
+        self._routes[("POST", "/api/workflow/run")] = self.handle_run_workflow
 
     # -------------------------------------------------------------------------
     # Route Handlers
@@ -489,6 +491,31 @@ class XobpmApiServer:
                 # not a path that should ever propagate. Log rather than pass so
                 # a genuinely unexpected close failure is still visible.
                 logger.debug("Error awaiting writer close: %s", exc)
+
+    async def handle_get_workflow(self, request: HttpRequest) -> HttpResponse:
+        """Inspect active ecosystem topology and baseline workflow status."""
+        from .workflow_adapter import run_pipeline_workflow
+
+        report = run_pipeline_workflow(smoothing=0.5, fail_fast=True)
+        return HttpResponse.json(report)
+
+    async def handle_run_workflow(self, request: HttpRequest) -> HttpResponse:
+        """Trigger an ecosystem sanity sweep or inter-node interaction check."""
+        from .workflow_adapter import run_pipeline_workflow
+
+        body = request.json()
+        smoothing = float(body.get("smoothing", 0.75))
+        fail_fast = bool(body.get("fail_fast", True))
+        node = body.get("node")
+        interaction = body.get("check_interaction")
+
+        report = run_pipeline_workflow(
+            smoothing=smoothing,
+            fail_fast=fail_fast,
+            target_node=node,
+            check_interaction=interaction,
+        )
+        return HttpResponse.json(report)
 
     async def start(self, host: str = "127.0.0.1", port: int = 8080) -> asyncio.Server:
         """Starts the async/await HTTP server bound strictly to localhost."""
