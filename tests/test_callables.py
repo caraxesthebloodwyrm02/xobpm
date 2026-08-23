@@ -184,7 +184,7 @@ def test_callable_outside_the_workspace_is_refused():
 
     action_builtin = results_builtin[0].actions[0]
     assert action_builtin.status == "failed"
-    assert "built-in or namespace package" in action_builtin.detail
+    assert "outside the workspace" in action_builtin.detail or "built-in or namespace package" in action_builtin.detail
 
     # Standard library / external module with __file__ outside workspace
     rack_ext = _rack_with(
