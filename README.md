@@ -215,3 +215,10 @@ unset VIRTUAL_ENV && uv run ruff check .
 ```
 
 Zero runtime dependencies. Stdlib only.
+
+## Cloud delivery
+
+GitHub Actions verifies pull requests and produces distributable artifacts.
+Pushing a `v*` tag creates a verified GitHub Release. See
+[the cloud delivery loop](docs/CLOUD_DELIVERY.md) for the one-time remote setup,
+branch-protection recommendation, daily synchronization flow, and release steps.
