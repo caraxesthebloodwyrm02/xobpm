@@ -12,6 +12,8 @@ jobs:
     name: Build and publish GitHub release
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      XOBPM_WORKSPACE: ${{ github.workspace }}
     steps:
       - name: Check out tagged source
         uses: actions/checkout@v4
