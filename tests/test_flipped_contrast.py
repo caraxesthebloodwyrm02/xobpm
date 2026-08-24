@@ -137,8 +137,7 @@ def test_workflow_engine_and_adapter():
 
 
 # ── Phase F6: modality 49% last (flipped last) ───────────────────────
-from xobpm import modality
-from xobpm.app import render_report as app_render  # noqa: F401
+import app as app_module  # noqa: F401
 
 
 def test_modality_read_any_and_proximity():
