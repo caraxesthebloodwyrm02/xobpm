@@ -34,6 +34,12 @@ def test_named_arguments() -> None:
     assert step.positional == ()
 
 
+def test_prefixed_named_arguments_strip_dashes() -> None:
+    step = parse_step("eq:--master=127,-threshold=64")
+    assert step.named == {"master": "127", "threshold": "64"}
+    assert step.positional == ()
+
+
 def test_linear_sweep_with_and_without_point_count() -> None:
     assert parse_value("0.5~2.0@4") == LinearSweep(lo=0.5, hi=2.0, n=4)
     # No @n falls back to the documented default rather than guessing per-call.

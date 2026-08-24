@@ -13,7 +13,6 @@ from __future__ import annotations
 import copy
 import hashlib
 import math
-import os
 import time
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
@@ -98,8 +97,9 @@ class PatternClassifier:
         max_depth: int = 5,
         trusted_sources: list[str] | None = None,
     ):
-        self.noise_threshold = float(os.environ.get("XOBPM_NOISE_THRESHOLD", str(noise_threshold)))
-        self.max_depth = int(os.environ.get("XOBPM_MAX_DEPTH", str(max_depth)))
+        from .env import ENV_MAX_DEPTH, ENV_NOISE_THRESHOLD, get_env_float, get_env_int
+        self.noise_threshold = get_env_float(ENV_NOISE_THRESHOLD, noise_threshold)
+        self.max_depth = get_env_int(ENV_MAX_DEPTH, max_depth)
         self.trusted_sources = set(trusted_sources or ["operator://console", "node://edge-audio-ingress-01", "apparat://sisa"])
 
     def calculate_sine_compression(self, data: bytes) -> float:

@@ -8,6 +8,8 @@ import subprocess
 import sys
 from typing import Any
 
+from .paths import subprocess_env
+
 
 def run_pipeline_workflow(
     smoothing: float = 0.75,
@@ -33,8 +35,7 @@ def run_pipeline_workflow(
     # Honour an explicit UV_CACHE_DIR; otherwise leave uv to its own default
     # rather than inventing a path. Writing a cache into the workspace bloats
     # every workspace-wide scan (system/probes walks this tree).
-    env = dict(os.environ)
-    env.pop("VIRTUAL_ENV", None)
+    env = subprocess_env()
     cache_dir = os.environ.get("UV_CACHE_DIR")
     if cache_dir:
         os.makedirs(cache_dir, exist_ok=True)

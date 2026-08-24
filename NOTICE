@@ -1,0 +1,72 @@
+xobpm — third-party notices
+===========================
+
+xobpm is MIT licensed. See LICENSE.
+
+This file records every third-party component the package depends on at
+runtime, and the licence each one carries. It exists because the workspace
+holds an MIT-only rule: a dependency under GPL, AGPL, or any other
+copyleft or field-of-use-restricted licence is not acceptable here, and the
+only way to keep that rule true is to write down what is actually installed.
+
+
+Runtime dependencies
+--------------------
+
+Declared at pyproject.toml as `dependencies = [...]`.
+
+  numpy (>= 2.0)
+    Licence:  BSD 3-Clause
+    Used by:  xobpm/synthesis.py, xobpm/spatial.py, xobpm/datagraph.py
+    Why:      vector scoring and grid confidence bands in the synthesis and
+              spatial-intelligence layer.
+
+  fastapi (>= 0.141.1)
+    Licence:  MIT
+    Used by:  xobpm/fastapi_app.py, xobpm/api.py
+    Why:      modern, typed ASGI API layer for studio control and automated
+              orchestration.
+
+  pandas (>= 3.0.5)
+    Licence:  BSD 3-Clause
+    Used by:  xobpm/datagraph.py
+    Why:      structured data synthesis combining tabular telemetry, metrics,
+              and multi-axis sweep results.
+
+  matplotlib (>= 3.11.1)
+    Licence:  PSF-based / BSD compatible
+    Used by:  xobpm/datagraph.py
+    Why:      graphical and structural rendering, turning flat metrics and integer
+              arrays into visual datagraph structures and context visualizers.
+
+All runtime dependencies are permissively licensed (MIT / BSD / PSF compatible).
+Added by operator decision.
+
+
+Development dependencies
+------------------------
+
+Development tooling is not distributed with the package and does not affect the
+licence of the built artifact. It is listed here for completeness only; consult
+`pyproject.toml` for the authoritative set.
+
+
+Packages xobpm communicates with
+--------------------------------
+
+xobpm shells out to three sibling packages by subprocess. It imports nothing
+from them, links against nothing, and modifies nothing outside its own
+directory, so their licences do not attach to this one. The adapters read
+wire-format output only.
+
+  galvastron    read-only CLI surface   (harvest/galvastron.py)
+  mangrove      subprocess to its own interpreter (harvest/mangrove.py)
+  tron-health   read-only health probe  (harvest/tronhealth.py)
+
+
+Verification
+------------
+
+The claims in this file are checked by `xobpm/compliance.py` against
+`policy/policy.json` requirement R-DEP-01. If the dependency set in
+`pyproject.toml` changes without this file changing, that check fails.

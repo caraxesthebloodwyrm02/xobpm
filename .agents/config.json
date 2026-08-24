@@ -1,0 +1,151 @@
+{
+  "$comment": "xobpm project-scope Antigravity IDE permission config. See .agents/rules/security_permissions.md for the human-readable form. Both must agree.",
+  "antigravity.security": {
+    "mode": "CYBERSECURITY_STRICT",
+    "enforceLeastPrivilege": true,
+    "traceToolCalls": true,
+    "debugLogging": true,
+    "telemetry": false
+  },
+  "antigravity.permissions": {
+    "fileAccess": {
+      "defaultPolicy": "deny",
+      "allowedReadPaths": [
+        "${workspaceFolder}/**",
+        "/tmp/uv-cache/**",
+        "/tmp/claude-*/uvcache/**"
+      ],
+      "deniedReadPaths": [
+        "/home/cable/series/code/project/repo/galvastron/**",
+        "/home/cable/series/code/project/repo/mangrove/**",
+        "/home/cable/series/code/project/repo/playground/**",
+        "~/.ssh/**",
+        "~/.aws/**",
+        "~/.gnupg/**",
+        "**/.env*",
+        "**/credentials.json",
+        "**/secrets/**"
+      ],
+      "allowedWritePaths": [
+        "${workspaceFolder}/xobpm/**",
+        "${workspaceFolder}/tests/**",
+        "${workspaceFolder}/boards/**",
+        "${workspaceFolder}/docs/**",
+        "${workspaceFolder}/scratch/**",
+        "${workspaceFolder}/README.md",
+        "${workspaceFolder}/pyproject.toml"
+      ],
+      "deniedWritePaths": [
+        "${workspaceFolder}/.git/**",
+        "${workspaceFolder}/.claude/**",
+        "${workspaceFolder}/.venv/**",
+        "${workspaceFolder}/tests/fixtures/**",
+        "/*"
+      ]
+    },
+    "networkAccess": {
+      "defaultPolicy": "deny",
+      "allowedHosts": [
+        "127.0.0.1",
+        "localhost"
+      ],
+      "allowedPorts": [
+        8080, 8000, 8001, 8002, 8003, 8004, 8005, 8006, 8007, 8008, 8009,
+        8010, 8011, 8012, 8013, 8014, 8015, 8016, 8017, 8018, 8019, 8020,
+        8021, 8022, 8023, 8024, 8025, 8026, 8027, 8028, 8029, 8030, 8031,
+        8032, 8033, 8034, 8035, 8036, 8037, 8038, 8039, 8040, 8041, 8042,
+        8043, 8044, 8045, 8046, 8047, 8048, 8049, 8050, 8051, 8052, 8053,
+        8054, 8055, 8056, 8057, 8058, 8059, 8060, 8061, 8062, 8063, 8064,
+        8065, 8066, 8067, 8068, 8069, 8070, 8071, 8072, 8073, 8074, 8075,
+        8076, 8077, 8078, 8079, 8081, 8082, 8083, 8084, 8085, 8086, 8087,
+        8088, 8089, 8090
+      ],
+      "deniedHosts": [
+        "0.0.0.0"
+      ],
+      "allowedReadUrls": [
+        "https://docs.python.org/**",
+        "https://github.com/caraxesthebloodwyrm02/xobpm/**"
+      ]
+    },
+    "terminal": {
+      "allowShellString": false,
+      "enforceSandbox": true,
+      "requiredEnv": {
+        "UV_CACHE_DIR": "/tmp/uv-cache"
+      },
+      "allowedCommands": [
+        "^(.* && )?.*uv sync.*",
+        "^(.* && )?.*uv run python -m pytest.*",
+        "^(.* && )?.*uv run ruff check.*",
+        "^(.* && )?.*uv run python -m mypy.*",
+        "^(.* && )?.*uv run xobpm (describe|frames|emit|scan|serve|resolve|mcp|workflow|governance|hitl|rollback|pipewire).*",
+        "^git (status|diff|log).*",
+        "^git commit -m .*",
+        "^git add [a-zA-Z0-9_./-]+",
+        "^python3 -m json\\.tool .*",
+        "^python3 -c .*"
+      ],
+      "deniedCommands": [
+        "^pip ",
+        "^python ",
+        "^pytest ",
+        "^git add -A",
+        "^git add \\.",
+        "^git push --force",
+        "^sudo ",
+        "^chmod ",
+        "^chown ",
+        "^rm -rf /",
+        "^curl .* \\| bash"
+      ]
+    },
+    "outsideSandbox": {
+      "allowExecution": false,
+      "allowedBinaries": []
+    }
+  },
+  "antigravity.mcp": {
+    "enabledServers": [
+      "apparat",
+      "chrome-devtools"
+    ],
+    "disabledServers": [
+      "clyde-tools"
+    ],
+    "serverPermissions": {
+      "apparat": {
+        "allowedTools": [
+          "check_apparat_health",
+          "get_apparat_state",
+          "list_apparat_phases",
+          "run_apparat_phase",
+          "list_apparat_hooks",
+          "search_constraints",
+          "render_apparat_matrix",
+          "get_phase_signature"
+        ],
+        "deniedTools": [
+          "reset_apparat_processor"
+        ]
+      },
+      "chrome-devtools": {
+        "allowedTools": [
+          "navigate_page",
+          "take_screenshot",
+          "list_console_messages",
+          "evaluate_script",
+          "click",
+          "fill"
+        ],
+        "deniedTools": [
+          "upload_file"
+        ]
+      }
+    },
+    "security": {
+      "mutationAudit": true,
+      "redactCredentials": true
+    }
+  }
+}

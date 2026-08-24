@@ -24,3 +24,15 @@ verify_pipeline_vars.py
 debug_paths.py
 verify_pipeline_full.py
 
+# Local developer & agent artifacts
+.claude/
+.codex/
+.gemini/
+.uv-cache/
+scratch/
+*.log
+
+# Agent discovery directory — intentionally tracked.
+# Antigravity loads .agents/ for hierarchical rule discovery; checking it into
+# VCS is how project-scope security rules are shared with the team.
+# Do NOT add .agents/ to this ignore list.

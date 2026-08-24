@@ -20,6 +20,21 @@ into the four that already exist.
 
 from __future__ import annotations
 
+# New intelligence layer imports
+from . import (
+    bias,
+    compliance,
+    datagraph,
+    fastapi_app,
+    measure,
+    modality,
+    pos_engine,
+    proximity,
+    spatial,
+    synthesis,
+    timeout_gate,
+    verify_render,
+)
 from ._version import __version__
 from .api import HttpRequest, HttpResponse, XobpmApiServer, run_api_server
 from .apparat_bridge import ApparatExecutionReport, ApparatPhase, ApparatWiringEngine
@@ -52,6 +67,14 @@ from .binding import (
 from .board import DEFAULT_MAX_FRAMES, Board, BoardError, Frame
 from .callables import FX_SOURCE, FxError, dotted_target, executable_report, fx_pedal
 from .chain import ChainError, Step, parse_chain, parse_step, render_chain
+from .constraint_harness import ConstraintHarness, DataSynthesisResult, ParityResult
+from .datagraph import (
+    SynthesizedFrame,
+    VisualDatagraph,
+    render_visual_datagraph,
+    synthesize_metrics,
+    transform_context_visualizer,
+)
 from .dsp_adapter import EasyEffectsPresetGenerator, PipeWireLinkManager
 from .emit import EmitError, actions_for, emit
 from .gemini_bridge import GeminiInteractionsBridge, GeminiLiveApiBridge
@@ -174,4 +197,27 @@ __all__ = [
     "run_pipeline_workflow",
     "save_rack",
     "save_rig",
+    # New intelligence layer exports
+    "bias",
+    "synthesis",
+    "spatial",
+    "timeout_gate",
+    "pos_engine",
+    "datagraph",
+    "fastapi_app",
+    "SynthesizedFrame",
+    "VisualDatagraph",
+    "ConstraintHarness",
+    "ParityResult",
+    "DataSynthesisResult",
+    "synthesize_metrics",
+    "render_visual_datagraph",
+    "transform_context_visualizer",
+    # Measurement layer — the three dimensional lenses
+    "measure",
+    "modality",
+    "proximity",
+    # Compliance layer — policy as data, plus its three renderings
+    "compliance",
+    "verify_render",
 ]

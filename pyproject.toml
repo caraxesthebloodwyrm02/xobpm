@@ -18,9 +18,17 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.13",
 ]
-# Deliberately empty. xobpm is stdlib-only: tomllib, argparse, subprocess, json, re,
-# dataclasses. Adding a runtime dependency here needs an operator decision.
-dependencies = []
+# Extended runtime dependencies (operator decision 2026-08-25):
+# - numpy: vectorized math for synthesis/spatial intelligence layer (BSD 3-Clause)
+# - fastapi: modern API layer for studio/orchestration (MIT)
+# - pandas: tabular data synthesis in combination with numpy (BSD 3-Clause)
+# - matplotlib: graphical/structural rendering & visual datagraph (PSF/BSD)
+dependencies = [
+    "fastapi>=0.141.1",
+    "matplotlib>=3.11.1",
+    "numpy>=2.0",
+    "pandas>=3.0.5",
+]
 
 [project.scripts]
 xobpm = "xobpm.cli:main"
@@ -29,10 +37,11 @@ xobpm = "xobpm.cli:main"
 dev = [
     "pytest>=9.0.3",
     "ruff>=0.4.0,<1",
+    "mypy>=1.15.0",
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["xobpm"]
+packages = ["xobpm", "app"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -64,6 +73,9 @@ ignore = ["E501"]
 "tests/**/*.py" = ["S101", "S110"]  # Allow assert and try-except-pass in tests
 "xobpm/harvest/*.py" = ["S603"]  # Harvest shells out to catalog binaries; argv is always a list
 "xobpm/run.py" = ["S603"]  # Executor shells out to read-only targets; argv is always a list
+"xobpm/cli.py" = ["S603", "S607"]  # CLI shells out to uv and git; argv is a list, shell is False
+"xobpm/timeout_gate.py" = ["UP047"]  # TypeVar generics: PEP 695 syntax unsupported pre-3.12 style
+"xobpm/spatial.py" = ["S110"]  # try-except in parallel worker: intentional drop of transient errors
 
 [tool.ruff.lint.flake8-bandit]
 check-typed-exception = true

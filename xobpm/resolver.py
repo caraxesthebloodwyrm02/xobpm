@@ -13,9 +13,24 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+# Intelligence layer imports
 from .automation import build_automation_rack
+from .bias import BalanceResult, balance_criterion, halt_bias, push_bias
 from .board import Board
+from .knob import KnobError, KnobRangeError
 from .pedal import Rack
+from .placement import make_placement_pedal
+from .pos_engine import extract_intent, tokenize
+from .synthesis import (
+    Candidate,
+    Stats,
+    SynthesisWeights,
+    extract_features,
+    load_weights,
+    rank_candidates,
+    score,
+)
+from .timeout_gate import GateResult, TimeoutConfig, gate, load_timeout_config
 
 logger = logging.getLogger(__name__)
 
@@ -36,9 +51,12 @@ class IntentResolutionPlan:
     verdict: str = "APPROVED"
     reasons: list[str] = field(default_factory=list)
     frames_preview: list[dict[str, Any]] = field(default_factory=list)
+    # Intelligence layer output — empty list means synthesis was not run
+    ranked_candidates: list[dict[str, Any]] = field(default_factory=list)
+    synthesis_gate: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        d: dict[str, Any] = {
             "raw_prompt": self.raw_prompt,
             "target_pedals": self.target_pedals,
             "modulations": self.modulations,
@@ -49,6 +67,11 @@ class IntentResolutionPlan:
             "frames_count": len(self.frames_preview),
             "frames_preview": self.frames_preview,
         }
+        if self.ranked_candidates:
+            d["ranked_candidates"] = self.ranked_candidates
+        if self.synthesis_gate:
+            d["synthesis_gate"] = self.synthesis_gate
+        return d
 
     def format_plan_preview(self) -> str:
         """Renders a structured, human-readable plan preview."""
@@ -60,12 +83,30 @@ class IntentResolutionPlan:
             f"Verdict:   {self.verdict} (Mutates: {self.mutates})",
             f"Chain DSL: {self.chain_dsl}",
             "------------------------------------------------------------",
-            "Target Pedals & Knob Modulations:",
+            "Target Pedals & Knob Modulations (synthesis-ranked):",
         ]
         for pedal_name, knobs in self.modulations.items():
             lines.append(f"  * @{pedal_name}:")
             for knob_name, val in knobs.items():
                 lines.append(f"      - {knob_name} = {val}")
+        if self.ranked_candidates:
+            lines.append("------------------------------------------------------------")
+            lines.append("Synthesis Ranking:")
+            for c in self.ranked_candidates:
+                bias_tag = c.get("bias_applied", "none")
+                lines.append(
+                    f"  [{c['rank']}] {c['pedal_name']}"
+                    f"  score={c['biased_score']:.4f}"
+                    f"  bias={bias_tag}"
+                )
+        if self.synthesis_gate:
+            lines.append("------------------------------------------------------------")
+            g = self.synthesis_gate
+            lines.append(
+                f"Gate: {g.get('elapsed_ms', 0):.1f}ms  "
+                f"budget={g.get('budget_used_pct', 0):.0f}%  "
+                f"fast_path={'yes' if g.get('fast_path_hit') else 'no'}"
+            )
         lines.append("------------------------------------------------------------")
         lines.append(f"Resolved Frames ({len(self.frames_preview)}):")
         for i, frame in enumerate(self.frames_preview):
@@ -182,89 +223,187 @@ class IntentResolver:
         },
     }
 
-    def __init__(self, rack: Rack | None = None):
+    def __init__(
+        self,
+        rack: Rack | None = None,
+        *,
+        weights: SynthesisWeights | None = None,
+        timeout_config: TimeoutConfig | None = None,
+        stats: Stats | None = None,
+    ):
         self.rack = rack or build_automation_rack()
+        self._weights = weights or load_weights()
+        self._timeout_config = timeout_config or load_timeout_config()
+        self._stats = stats or Stats()
 
     def resolve(self, prompt: str) -> IntentResolutionPlan:
-        """Resolves a natural language prompt into a structured parameter modulation plan."""
+        """Resolves a natural language prompt into a structured parameter modulation plan.
+
+        Pipeline
+        --------
+        1. POS engine  — extract overall_direction and irreversible flags
+        2. Alias / descriptor matching — build raw modulations dict
+        3. Synthesis   — feature-vector score each matched pedal
+        4. Bias        — push_bias (direction > 0) / halt_bias (direction < 0)
+        5. Timeout gate — shed lowest-ranked if budget exceeded
+        6. Re-order    — sort modulations by biased synthesis rank (best-first)
+        7. Board + safety — chain DSL, frame preview, mutates check
+        """
         cleaned_prompt = prompt.strip()
         if not cleaned_prompt:
             raise ResolverError("Prompt cannot be empty")
 
-        # 1. Detect explicit @tag targets or referenced pedals
+        # ── Step 1: POS intent extraction ───────────────────────────────────
+        tokens = tokenize(cleaned_prompt)
+        intent = extract_intent(tokens)
+        overall_direction: int = intent["overall_direction"]   # +1 / -1 / 0
+        has_irreversible: bool = intent["has_irreversible"]
+
+        # ── Step 2: Alias / descriptor matching ─────────────────────────────
         explicit_pedals = self._extract_pedal_targets(cleaned_prompt)
-
-        # 2. Extract explicit key=value assignments (e.g. decay=3.5, wet_dry=0.6)
         explicit_knobs = self._extract_explicit_knobs(cleaned_prompt)
-
-        # 3. Match semantic quality descriptors (e.g. "space", "warm", "tight")
         descriptor_knobs = self._extract_semantic_descriptors(cleaned_prompt, explicit_pedals)
 
-        # 4. Merge modulations (explicit knob assignments take precedence over descriptor defaults)
+        # Merge modulations (explicit knob assignments take precedence over descriptor defaults)
         modulations: dict[str, dict[str, Any]] = {}
-
-        # Combine all targeted pedals
+        pedal_refused_reasons: list[str] = []
+        pedal_clamp_reasons: list[str] = []
         all_pedals = list(dict.fromkeys(
             explicit_pedals + list(descriptor_knobs.keys()) + list(explicit_knobs.keys())
         ))
-
         if not all_pedals:
-            # Default to reverb_shimmer if no pedal could be inferred
             all_pedals = ["reverb_shimmer"]
 
         for pedal_name in all_pedals:
             pedal_mods: dict[str, Any] = {}
-            # Apply descriptor defaults first
             if pedal_name in descriptor_knobs:
                 pedal_mods.update(descriptor_knobs[pedal_name])
-            # Apply explicit assignments
             if pedal_name in explicit_knobs:
                 pedal_mods.update(explicit_knobs[pedal_name])
-
-            # If pedal has no knobs assigned yet, provide safe defaults from semantic search or knob defaults
             if not pedal_mods:
-                # Find matching rules for space or room
                 if "reverb" in pedal_name:
                     pedal_mods = {"wet_dry": 0.35, "decay": 2.5}
                 elif "spatial" in pedal_name:
                     pedal_mods = {"stereo_width": 1.5, "radius": 2000.0}
                 elif "filter" in pedal_name:
                     pedal_mods = {"lpf_cutoff": 8000.0, "hpf_cutoff": 40.0}
-
             if pedal_mods:
-                # Validate and clamp against the Rack's actual knobs
-                validated = self._validate_and_clamp_knobs(pedal_name, pedal_mods)
+                validated, refused, clamp_reports = self._validate_and_clamp_knobs(pedal_name, pedal_mods)
+                pedal_refused_reasons.extend(refused)
+                pedal_clamp_reasons.extend(clamp_reports)
                 if validated:
                     modulations[pedal_name] = validated
 
         if not modulations:
+            if pedal_refused_reasons:
+                raise ResolverError(
+                    "No pedal modulations survived validation from prompt "
+                    f"{prompt!r}: " + "; ".join(pedal_refused_reasons)
+                )
             raise ResolverError(f"Could not resolve any valid pedal modulations from prompt: {prompt!r}")
 
-        # 5. Build Chain DSL string
+        # ── Step 3 + 4: Synthesis scoring + bias adjustment ─────────────────
+        # Build one Candidate per resolved pedal, score it, apply direction bias.
+        raw_candidates: list[Candidate] = []
+        for pedal_name in modulations:
+            pedal_obj = self.rack.get(pedal_name)
+            if pedal_obj is None:
+                continue
+            feats = extract_features(pedal_obj, "intent_plan", self._stats)
+            raw_score = score(feats, self._weights)
+            raw_candidates.append(
+                Candidate(
+                    pedal_name=pedal_name,
+                    board_name="intent_plan",
+                    features=feats,
+                    raw_score=raw_score,
+                    rank=0,
+                )
+            )
+
+        # ── Step 5: Timeout gate wraps ranking + bias ─────────────────────
+        ranked_with_bias: list[dict[str, Any]] = []
+
+        def _rank_and_bias(cands: list[Candidate]) -> list[dict[str, Any]]:
+            ranked = rank_candidates(list(cands))
+            result: list[dict[str, Any]] = []
+            for c in ranked:
+                if overall_direction > 0:
+                    biased = push_bias(c.raw_score)
+                    bias_tag = "push"
+                elif overall_direction < 0:
+                    biased = halt_bias(c.raw_score)
+                    bias_tag = "halt"
+                else:
+                    br: BalanceResult = balance_criterion(c.raw_score)
+                    biased = br.adjusted
+                    bias_tag = "balanced" if br.balanced else "unbalanced"
+                result.append({
+                    "pedal_name": c.pedal_name,
+                    "rank": c.rank,
+                    "raw_score": round(c.raw_score, 6),
+                    "biased_score": round(biased, 6),
+                    "bias_applied": bias_tag,
+                    "features": {f.name: round(f.value, 4) for f in c.features},
+                })
+            return result
+
+        gate_result: GateResult = gate(
+            _rank_and_bias,
+            raw_candidates,
+            config=self._timeout_config,
+        )
+        ranked_with_bias = gate_result.result or []
+
+        # ── Step 6: Re-order modulations by biased synthesis rank ───────────
+        pedal_rank: dict[str, int] = {
+            entry["pedal_name"]: entry["rank"] for entry in ranked_with_bias
+        }
+        ordered_modulations: dict[str, dict[str, Any]] = dict(
+            sorted(modulations.items(), key=lambda kv: pedal_rank.get(kv[0], 9999))
+        )
+
+        # ── Step 7: Build chain DSL, board, safety ──────────────────────────
+        reasons: list[str] = [
+            f"Mapped prompt to {len(ordered_modulations)} pedal(s) (synthesis-ranked).",
+        ]
+        if pedal_refused_reasons:
+            reasons.extend(pedal_refused_reasons)
+        if pedal_clamp_reasons:
+            reasons.extend(pedal_clamp_reasons)
+        if has_irreversible:
+            reasons.append(
+                f"Irreversible tokens detected: {intent['irreversible_tokens']}. HITL escalated."
+            )
+        if not gate_result.fast_path_hit:
+            reasons.append(
+                f"Gate: {gate_result.elapsed_ms:.1f}ms exceeded soft_ms; "
+                f"shed {gate_result.shed_count} candidate(s)."
+            )
+
         chain_segments: list[str] = []
-        for pedal_name, knobs in modulations.items():
+        for pedal_name, knobs in ordered_modulations.items():
             knob_str = ",".join(f"{k}={v}" for k, v in knobs.items())
             chain_segments.append(f"{pedal_name}:{knob_str}")
         chain_dsl = "/".join(chain_segments)
 
-        # 6. Resolve Board & Frames preview
-        reasons = [f"Mapped prompt to {len(modulations)} pedal(s) on the modular board."]
         board = Board.from_chain("intent_plan", chain_dsl)
         frames = board.resolve(self.rack)
         frames_preview = [{"index": f.index, "values": f.values} for f in frames]
-
-        # 7. Fail-closed safety: all DSP modulations are non-mutating
-        effective_mutates = bool(board.mutating(self.rack))
+        effective_mutates = bool(board.mutating(self.rack)) or has_irreversible
+        has_refused_knobs = bool(pedal_refused_reasons)
 
         return IntentResolutionPlan(
             raw_prompt=prompt,
-            target_pedals=list(modulations.keys()),
-            modulations=modulations,
+            target_pedals=list(ordered_modulations.keys()),
+            modulations=ordered_modulations,
             chain_dsl=chain_dsl,
             mutates=effective_mutates,
-            verdict="APPROVED" if not effective_mutates else "HITL_REQUIRED",
+            verdict="HITL_REQUIRED" if (effective_mutates or has_irreversible or has_refused_knobs) else "APPROVED",
             reasons=reasons,
             frames_preview=frames_preview,
+            ranked_candidates=ranked_with_bias,
+            synthesis_gate=gate_result.to_dict(),
         )
 
     def _extract_pedal_targets(self, prompt: str) -> list[str]:
@@ -291,7 +430,9 @@ class IntentResolver:
         """Extracts explicit parameter assignments like decay=3.5 or wet_dry=0.6."""
         extracted: dict[str, dict[str, Any]] = {}
         # Matches patterns like key=123.45, key: 123.45, key=true, key=120Hz
-        pattern = re.compile(r"(\b[\w_]+)\s*[:=]\s*([0-9\.]+(?:[a-zA-Z%]+)?|true|false|True|False)", re.IGNORECASE)
+        pattern = re.compile(
+            r"(\b[\w_]+)\s*[:=]\s*(-?[0-9\.]+(?:[a-zA-Z%]+)?|true|false|True|False)", re.IGNORECASE
+        )
 
         for match in pattern.finditer(prompt):
             raw_key = match.group(1).lower()
@@ -344,37 +485,110 @@ class IntentResolver:
                 return pedal.name
         return None
 
-    def _validate_and_clamp_knobs(self, pedal_name: str, knobs: dict[str, Any]) -> dict[str, Any]:
-        """Validates knob values against pedal definition and clamps to safe ranges."""
+    def _validate_and_clamp_knobs(
+        self, pedal_name: str, knobs: dict[str, Any]
+    ) -> tuple[dict[str, Any], list[str], list[str]]:
+        """Validate knob values against pedal definition, via ``Knob``'s own contract.
+
+        Blend knobs (those in :data:`_BLEND_KNOBS`) **refuse** out-of-range values
+        — 100 % wet means the signal stops referencing its own input, so the safe
+        behaviour is to drop the modulation and surface HITL_REQUIRED with the
+        knob named. Threshold knobs (Hz, ms, m, etc.) still clamp, since
+        99 Hz is a normal low cut and 50000 m is still a radius — and they
+        report the clamp so it stops being silent.
+
+        Casting and range-checking go through :meth:`Knob.cast`, :meth:`Knob.coerce`
+        and :meth:`Knob.clamp` rather than bare ``bool()``/``float()``/``max-min``.
+        That is not cosmetic — the bare versions have three real, reachable bugs:
+
+        * ``max(knob.lo, min(knob.hi, num_val))`` and a bare ``lo <= v <= hi``
+          both raise ``TypeError`` when a bound is ``None`` (unbounded knobs
+          carry no declared range by design — see harvested env/phase knobs in
+          ``harvest/galvastron.py`` and ``harvest/mangrove.py``, reachable here
+          via ``xobpm resolve --rack``). The old code caught that under a blanket
+          ``except Exception`` and silently dropped the knob with no record at
+          all — worse than a refusal. ``Knob.clamp``/``coerce`` already guard
+          ``if self.lo is not None`` and pass an unbounded value through intact.
+        * ``bool(v)`` is Python truthiness, not :meth:`Knob._cast_bool` — so the
+          string ``"off"``, which is literally in the knob's own ``_FALSE`` set
+          (``knob.py``), was being read as ``True``.
+        * ``float(v)`` accepts a Python ``bool`` (``float(True) == 1.0``), which
+          ``Knob._cast_number`` explicitly rejects so that ``gain:true`` cannot
+          silently mean ``1.0``. The bare ``float()`` call bypassed that guard.
+
+        Returns ``(validated, refused_reasons, clamp_reasons)``. Caller drops
+        refused keys from its modulations dict and appends both reason lists to
+        the plan.
+        """
         if pedal_name not in self.rack:
-            return {}
+            return {}, [], []
         pedal = self.rack[pedal_name]
         validated: dict[str, Any] = {}
+        refused: list[str] = []
+        clamp_reports: list[str] = []
 
         for k, v in knobs.items():
-            if k in pedal.knob_names:
-                knob = pedal.knob(k)
+            if k not in pedal.knob_names:
+                refused.append(f"knob {k}={v!r}: NOT APPLIED (no such knob on pedal {pedal_name!r})")
+                continue
+            knob = pedal.knob(k)
+
+            try:
+                cast_val = knob.cast(v)
+            except KnobError as exc:
+                refused.append(f"knob {k}={v!r}: NOT APPLIED ({exc})")
+                continue
+
+            if not knob.is_numeric:
+                validated[k] = cast_val
+                continue
+
+            if (pedal_name, k) in _BLEND_KNOBS:
                 try:
-                    if knob.kind == "bool":
-                        validated[k] = bool(v)
-                    elif knob.kind in ("int", "float"):
-                        num_val = float(v)
-                        # Clamp within knob bounds
-                        clamped = max(knob.lo, min(knob.hi, num_val))
-                        if knob.kind == "int":
-                            validated[k] = int(clamped)
-                        else:
-                            # Keep precision clean
-                            validated[k] = round(clamped, 4)
-                    else:
-                        validated[k] = str(v)
-                except Exception:
-                    logger.debug("skipping unclampable knob %r=%r on %r", k, v, pedal_name)
+                    coerced = knob.coerce(cast_val)
+                except KnobRangeError:
+                    refused.append(
+                        f"knob {k}={v} saturated at range "
+                        f"[{knob.lo}, {knob.hi}]: NOT APPLIED (blend knob)"
+                    )
                     continue
-        return validated
+                validated[k] = round(coerced, 4) if knob.kind == "float" else coerced
+                continue
+
+            clamped = knob.clamp(cast_val)
+            if clamped != cast_val:
+                clamp_reports.append(
+                    f"knob {k}={v} clamped to {clamped} (range [{knob.lo}, {knob.hi}])"
+                )
+            validated[k] = round(clamped, 4) if knob.kind == "float" else clamped
+
+        return validated, refused, clamp_reports
 
 
 def resolve_intent(prompt: str, rack: Rack | None = None) -> IntentResolutionPlan:
     """Convenience helper to resolve a prompt using a default or custom Rack."""
     resolver = IntentResolver(rack=rack)
     return resolver.resolve(prompt)
+
+
+# Blend knobs — every ``unit == "ratio"`` knob on the shipped rack. They refuse
+# saturation rather than clamp it: 100 % wet means the signal stops referencing
+# its own input, so the safe behaviour is to drop the modulation and surface
+# HITL_REQUIRED with the knob named. Threshold knobs (Hz, ms, m, etc.) still
+# clamp, since 99 Hz is a normal low cut and 50000 m is still a radius.
+#
+# Computed at import from the union of the shared rack and the placement
+# pedal so the constant covers both surfaces the resolver can see. The
+# anti-drift test (``tests/test_resolver.py::test_blend_knob_set_matches_ratio_units``)
+# enforces the same equivalence — a future ratio knob added without
+# classifying it fails there.
+#
+# Keyed by (pedal name, knob name) rather than bare knob name, so a future
+# knob-name collision across pedals — e.g. a harvested pedal reusing
+# "wet_dry" for a non-ratio value — cannot misclassify either occurrence.
+_BLEND_KNOBS: frozenset[tuple[str, str]] = frozenset(
+    (pedal.name, knob.name)
+    for pedal in (*build_automation_rack(), make_placement_pedal())
+    for knob in pedal.knobs
+    if knob.is_numeric and knob.unit == "ratio"
+)

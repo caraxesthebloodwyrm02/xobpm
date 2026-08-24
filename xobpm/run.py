@@ -20,18 +20,51 @@ Three further bounds on what can run:
 from __future__ import annotations
 
 import importlib
-import os
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, TypedDict
 
 from .board import Board, Frame
 from .emit import actions_for
-from .paths import is_inside_workspace
+from .paths import is_inside_workspace, subprocess_env
 from .pedal import Rack
 
 DEFAULT_TIMEOUT = 120
+
+# Wire-format statuses. Literal keeps the union checkable; the strings
+# themselves stay stable so harvest/galvastron.py and the CLI's stdout
+# continue to see the exact bytes they expect.
+ActionStatus = Literal["ok", "failed", "skipped"]
+FrameStatus = Literal["executed", "deferred", "failed"]
+
+
+class ActionResultDict(TypedDict, total=False):
+    """Wire-format shape of :meth:`ActionResult.to_dict`.
+
+    ``total=False`` matches the existing behaviour — empty strings / None
+    values are skipped, so the dict shape is open. Callers (CLI stdout,
+    ``harvest/galvastron.py``) read these fields by name, so the contract
+    is the keys, not the absence of any of them.
+    """
+
+    pedal: str
+    kind: str
+    status: str
+    detail: str
+    exit_code: int
+    stdout: str
+    stderr: str
+
+
+class FrameResultDict(TypedDict, total=False):
+    """Wire-format shape of :meth:`FrameResult.to_dict`."""
+
+    frame: int
+    label: str
+    status: str
+    reason: str
+    actions: list[ActionResultDict]
 
 
 class RunError(RuntimeError):
@@ -44,14 +77,14 @@ class ActionResult:
 
     pedal: str
     kind: str
-    status: str  # "ok" | "failed" | "skipped"
+    status: ActionStatus
     detail: str = ""
     exit_code: int | None = None
     stdout: str = ""
     stderr: str = ""
 
-    def to_dict(self) -> dict[str, Any]:
-        out: dict[str, Any] = {
+    def to_dict(self) -> ActionResultDict:
+        out: ActionResultDict = {
             "pedal": self.pedal,
             "kind": self.kind,
             "status": self.status,
@@ -73,12 +106,12 @@ class FrameResult:
 
     index: int
     label: str
-    status: str  # "executed" | "deferred" | "failed"
+    status: FrameStatus
     reason: str = ""
     actions: list[ActionResult] = field(default_factory=list)
 
-    def to_dict(self) -> dict[str, Any]:
-        out: dict[str, Any] = {
+    def to_dict(self) -> FrameResultDict:
+        out: FrameResultDict = {
             "frame": self.index,
             "label": self.label,
             "status": self.status,
@@ -225,9 +258,7 @@ def _run_argv(
             detail=f"executable not found: {executable}",
         )
 
-    env = dict(os.environ)
-    env.update(ambient)
-    env.update(action.get("env", {}))
+    env = subprocess_env(extra={**ambient, **action.get("env", {})})
 
     try:
         completed = subprocess.run(  # noqa: S603 - argv is a list; shell is never used

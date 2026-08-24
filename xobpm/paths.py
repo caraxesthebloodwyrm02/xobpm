@@ -14,7 +14,7 @@ import os
 from pathlib import Path
 from typing import Final
 
-WORKSPACE_ENV: Final[str] = "XOBPM_WORKSPACE"
+from .env import WORKSPACE_ENV, clean_subprocess_env
 
 _MARKERS: Final[tuple[str, ...]] = ("CLAUDE.md", "code/project/repo")
 
@@ -36,6 +36,12 @@ def workspace_root() -> Path:
     for candidate in here.parents:
         if all((candidate / marker).exists() for marker in _MARKERS):
             return candidate
+
+    # Fallback for standalone clones where code/project/repo parent structure is absent
+    for candidate in here.parents:
+        if (candidate / "pyproject.toml").exists() or (candidate / "CLAUDE.md").exists():
+            return candidate
+
     raise WorkspaceError(
         f"could not locate the workspace root above {here} "
         f"(looked for {' and '.join(_MARKERS)}); set {WORKSPACE_ENV} to point at it"
@@ -64,6 +70,16 @@ def mangrove_python() -> Path:
     distribution. A subprocess keeps that contained.
     """
     return mangrove_root() / ".venv" / "bin" / "python"
+
+
+def subprocess_env(*, extra: dict[str, str] | None = None) -> dict[str, str]:
+    """Build a clean environment dict for subprocess calls.
+
+    Standard pattern: copy the current environment, strip ``VIRTUAL_ENV`` so
+    that child processes (``uv``, other packages' interpreters) do not inherit
+    a venv that is not theirs, and merge any caller-supplied overrides.
+    """
+    return clean_subprocess_env(extra=extra)
 
 
 def is_inside_workspace(path: Path) -> bool:

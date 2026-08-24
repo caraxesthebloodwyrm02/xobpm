@@ -1,0 +1,307 @@
+{
+  "schema_version": "xobpm.policy.v1",
+  "package": "xobpm",
+  "license_id": "MIT",
+  "$comment": [
+    "Machine-readable policy for xobpm. Every requirement carries claims that",
+    "cite a file and, where the claim is about behaviour, a symbol. The",
+    "validator in xobpm/compliance.py resolves each citation against the",
+    "working tree, so a rule that drifts away from its implementation fails a",
+    "test rather than quietly becoming false.",
+    "",
+    "Posture values are measured, not aspirational: 'enforced' means a",
+    "mechanism blocks the violation, 'asserted' means a test pins it but",
+    "nothing blocks at runtime, 'absent' means the gap is recorded on purpose.",
+    "",
+    "Audience is operator-internal. These rules bind the operator and any agent",
+    "working in this repository; they are not a public contributor contract."
+  ],
+  "requirements": [
+    {
+      "id": "R-MUT-01",
+      "statement": "Mutation fails closed. A pedal is treated as mutating whenever the answer is not provably no.",
+      "posture": "enforced",
+      "lane": "A",
+      "verdict_on_violation": "DENY_UNSAFE",
+      "reversibility": "IRREVERSIBLE_DENIED",
+      "claims": [
+        {
+          "text": "Pedal.effective_mutates decides the verdict",
+          "file": "xobpm/pedal.py",
+          "symbol": "xobpm.pedal:Pedal"
+        },
+        {
+          "text": "run.classify refuses a frame containing any mutating pedal",
+          "file": "xobpm/run.py",
+          "symbol": "xobpm.run:classify"
+        }
+      ]
+    },
+    {
+      "id": "R-MUT-02",
+      "statement": "A frame is never partially executed. One mutating pedal defers the whole frame, and a deferred frame performs no actions at all.",
+      "posture": "enforced",
+      "lane": "A",
+      "verdict_on_violation": "DENY_UNSAFE",
+      "reversibility": "IRREVERSIBLE_DENIED",
+      "claims": [
+        {
+          "text": "run_frames classifies the whole frame before executing any of it",
+          "file": "xobpm/run.py",
+          "symbol": "xobpm.run:run_frames"
+        },
+        {
+          "text": "a deferred frame is recorded with status 'deferred' and no actions",
+          "file": "xobpm/run.py",
+          "pattern": "status=\"deferred\""
+        }
+      ]
+    },
+    {
+      "id": "R-EXEC-01",
+      "statement": "Nothing is ever run through a shell. argv is a list at every call site.",
+      "posture": "enforced",
+      "lane": "A",
+      "verdict_on_violation": "DENY_UNSAFE",
+      "reversibility": "IRREVERSIBLE_DENIED",
+      "claims": [
+        {
+          "text": "the executor invokes subprocess.run with an argv list",
+          "file": "xobpm/run.py",
+          "pattern": "subprocess\\.run\\("
+        },
+        {
+          "text": "the contract is stated at the top of the executor",
+          "file": "xobpm/run.py",
+          "pattern": "shell=True"
+        }
+      ]
+    },
+    {
+      "id": "R-EXEC-02",
+      "statement": "The executable and any Python callable must resolve inside the workspace. This is a security boundary, not a convenience check.",
+      "posture": "enforced",
+      "lane": "A",
+      "verdict_on_violation": "DENY_UNSAFE",
+      "reversibility": "IRREVERSIBLE_DENIED",
+      "claims": [
+        {
+          "text": "is_inside_workspace bounds what may be invoked",
+          "file": "xobpm/paths.py",
+          "symbol": "xobpm.paths:is_inside_workspace"
+        },
+        {
+          "text": "the executor gates both the argv target and the module path",
+          "file": "xobpm/run.py",
+          "pattern": "if not is_inside_workspace\\("
+        }
+      ]
+    },
+    {
+      "id": "R-NET-01",
+      "statement": "Nothing leaves the machine. The only outbound client call is pinned to loopback, and the API server binds loopback by default.",
+      "posture": "enforced",
+      "lane": "A",
+      "verdict_on_violation": "DENY_UNSAFE",
+      "reversibility": "REVERSIBLE_WITH_SNAPSHOT",
+      "claims": [
+        {
+          "text": "the daemon query pins the host to a 127.0.0.1 literal",
+          "file": "xobpm/cli.py",
+          "pattern": "http://127\\.0\\.0\\.1:8080"
+        },
+        {
+          "text": "the API server binds loopback by default",
+          "file": "xobpm/api.py",
+          "pattern": "host: str = \"127\\.0\\.0\\.1\""
+        }
+      ]
+    },
+    {
+      "id": "R-NET-02",
+      "statement": "No telemetry is collected or transmitted.",
+      "posture": "enforced",
+      "lane": "A",
+      "verdict_on_violation": "DENY_UNSAFE",
+      "reversibility": "REVERSIBLE_WITH_SNAPSHOT",
+      "claims": [
+        {
+          "text": "telemetry is disabled in the project permission config",
+          "file": ".agents/config.json",
+          "pattern": "\"telemetry\":\\s*false"
+        }
+      ]
+    },
+    {
+      "id": "R-PATCH-01",
+      "statement": "A JSON configuration patch is emitted, never applied. Applying it is an operator action.",
+      "posture": "enforced",
+      "lane": "A",
+      "verdict_on_violation": "HITL_REQUIRED",
+      "reversibility": "IRREVERSIBLE_CONFIRM_ONLY",
+      "claims": [
+        {
+          "text": "the executor skips any binding kind it does not execute",
+          "file": "xobpm/run.py",
+          "pattern": "bindings are never executed"
+        }
+      ]
+    },
+    {
+      "id": "R-RANGE-01",
+      "statement": "Ranges are strict. A value outside a knob's bounds raises rather than being silently clamped; clamping is opt-in.",
+      "posture": "enforced",
+      "lane": "A",
+      "verdict_on_violation": "DENY_UNSAFE",
+      "reversibility": "DETERMINISTIC_INVERTIBLE",
+      "claims": [
+        {
+          "text": "Knob carries the range contract",
+          "file": "xobpm/knob.py",
+          "symbol": "xobpm.knob:Knob"
+        },
+        {
+          "text": "an out-of-range value raises KnobRangeError",
+          "file": "xobpm/knob.py",
+          "symbol": "xobpm.knob:KnobRangeError"
+        }
+      ]
+    },
+    {
+      "id": "R-MEAS-01",
+      "statement": "Anything not measurable is reported with a reason. A probe never guesses and never silently omits.",
+      "posture": "enforced",
+      "lane": "A",
+      "verdict_on_violation": "DENY_UNSAFE",
+      "reversibility": "DETERMINISTIC_INVERTIBLE",
+      "claims": [
+        {
+          "text": "Record carries an unmeasured array that is always emitted",
+          "file": "xobpm/measure.py",
+          "symbol": "xobpm.measure:Record"
+        },
+        {
+          "text": "recording a gap requires a reason alongside the name",
+          "file": "xobpm/measure.py",
+          "pattern": "def note_unmeasured"
+        }
+      ]
+    },
+    {
+      "id": "R-MEAS-02",
+      "statement": "A measurement path check refuses anything outside the workspace before checking existence, so a refusal cannot leak whether an outside path exists.",
+      "posture": "enforced",
+      "lane": "A",
+      "verdict_on_violation": "DENY_UNSAFE",
+      "reversibility": "IRREVERSIBLE_DENIED",
+      "claims": [
+        {
+          "text": "resolve_inside bounds every caller-named path",
+          "file": "xobpm/measure.py",
+          "symbol": "xobpm.measure:resolve_inside"
+        },
+        {
+          "text": "the ordering is stated at the site",
+          "file": "xobpm/measure.py",
+          "pattern": "refusal that leaks the answer is not a refusal"
+        }
+      ]
+    },
+    {
+      "id": "R-DEP-01",
+      "statement": "Runtime dependencies are an operator decision. All dependencies (numpy, fastapi, pandas, matplotlib) are MIT/BSD/PSF licensed and satisfy the permissive-only rule.",
+      "posture": "documented",
+      "lane": "B",
+      "verdict_on_violation": "HITL_REQUIRED",
+      "reversibility": "REVERSIBLE_WITH_SNAPSHOT",
+      "claims": [
+        {
+          "text": "the dependency set is declared and justified in place",
+          "file": "pyproject.toml",
+          "pattern": "dependencies = \\["
+        },
+        {
+          "text": "the licence is declared MIT",
+          "file": "pyproject.toml",
+          "pattern": "license = \\{ text = \"MIT\" \\}"
+        }
+      ]
+    },
+    {
+      "id": "R-HOOK-01",
+      "statement": "This package registers no PreToolUse hooks of its own, so the four workspace hooks are inert for a session rooted here. money-tripwire.sh not firing is the part that matters.",
+      "posture": "absent",
+      "lane": "D",
+      "verdict_on_violation": "HITL_REQUIRED",
+      "reversibility": "REVERSIBLE_WITH_SNAPSHOT",
+      "claims": [
+        {
+          "text": "a registration is staged for the operator to install",
+          "file": "docs/settings.json.staged"
+        }
+      ]
+    }
+  ],
+  "documents": [
+    {
+      "id": "license",
+      "title": "MIT License",
+      "path": "LICENSE",
+      "audience": "public",
+      "contribution_ready": true
+    },
+    {
+      "id": "notice",
+      "title": "Third-party notices",
+      "path": "NOTICE",
+      "audience": "public",
+      "contribution_ready": true
+    },
+    {
+      "id": "security",
+      "title": "Security posture and reporting",
+      "path": "SECURITY.md",
+      "audience": "operator",
+      "contribution_ready": true
+    },
+    {
+      "id": "privacy",
+      "title": "Privacy posture",
+      "path": "PRIVACY.md",
+      "audience": "operator",
+      "contribution_ready": true
+    },
+    {
+      "id": "contributing",
+      "title": "Contributing and the lane model",
+      "path": "CONTRIBUTING.md",
+      "audience": "operator",
+      "contribution_ready": true
+    },
+    {
+      "id": "onboarding",
+      "title": "Operator onboarding and acknowledgement",
+      "path": "ONBOARDING.md",
+      "audience": "operator",
+      "contribution_ready": false
+    },
+    {
+      "id": "signature-layer",
+      "title": "Signature layer: architectural weights and biases",
+      "path": "docs/SIGNATURE-LAYER.md",
+      "audience": "public",
+      "contribution_ready": true
+    }
+  ],
+  "acknowledgement": {
+    "required_ids": [
+      "R-MUT-01",
+      "R-MUT-02",
+      "R-EXEC-01",
+      "R-EXEC-02"
+    ],
+    "signed_by": "",
+    "signed_at": "",
+    "acknowledged_ids": []
+  }
+}

@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Signature Bench — Diagnostic</title>
+<style>
+/* ----------------------------------------------------------------
+   Tokens — defined on bare :root, both themes complete in one pass.
+   Re-defined under prefers-color-scheme and [data-theme]; consumers
+   use only the tokens, never literals.
+   ---------------------------------------------------------------- */
+:root {
+  --paper: #f7f5f0;
+  --ink:   #1d1b16;
+  --rule:  #c9c2b3;
+  --accent: #7a2e1e;
+  --good:  #3a6647;
+  --warn:  #8a6a14;
+  --alert: #8b2a2a;
+  --muted: #6f6959;
+}
+:root:not([data-theme="light"]) {
+  /* only redefine on dark — light is the bare-root default */
+  --paper: #15140f;
+  --ink:   #e8e3d7;
+  --rule:  #403a2e;
+  --accent: #d97757;
+  --good:  #7fae8a;
+  --warn:  #d4a93f;
+  --alert: #d76a6a;
+  --muted: #8b8472;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #15140f;
+    --ink:   #e8e3d7;
+    --rule:  #403a2e;
+    --accent: #d97757;
+    --good:  #7fae8a;
+    --warn:  #d4a93f;
+    --alert: #d76a6a;
+    --muted: #8b8472;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #15140f;
+  --ink:   #e8e3d7;
+  --rule:  #403a2e;
+  --accent: #d97757;
+  --good:  #7fae8a;
+  --warn:  #d4a93f;
+  --alert: #d76a6a;
+  --muted: #8b8472;
+}
+
+* { box-sizing: border-box; }
+html { background: var(--paper); }
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: 'Iosevka Term', 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 13px;
+  line-height: 1.55;
+  margin: 0;
+  font-feature-settings: "ss01" 1, "calt" 0;
+}
+a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* type scale — measured in proportion to body 13 */
+h1 { font-size: 20px; font-weight: 600; margin: 0; line-height: 1.2; letter-spacing: -0.005em; }
+h2 { font-size: 16px; font-weight: 600; margin: 0; letter-spacing: -0.005em; }
+h3 { font-size: 14px; font-weight: 600; margin: 0; letter-spacing: -0.005em; }
+.num, .measure, code { font-variant-numeric: tabular-nums; }
+.eyebrow {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+  margin: 0 0 8px 0;
+}
+.lede { font-size: 14px; color: var(--ink); margin: 6px 0 0 0; max-width: 65ch; }
+
+/* single-column document at 88ch */
+.wrap {
+  max-width: 88ch;
+  margin: 0 auto;
+  padding: 48px 24px 80px 24px;
+}
+
+/* hairline rules between sections, never cards */
+section { padding: 32px 0; border-top: 1px solid var(--rule); }
+section:first-of-type { border-top: 0; padding-top: 16px; }
+section:last-of-type { border-bottom: 1px solid var(--rule); }
+
+.section-head { margin-bottom: 24px; }
+.section-head p { margin: 8px 0 0 0; max-width: 65ch; color: var(--muted); }
+
+/* top-stamp — measured values as a row of small tabular numbers */
+.stamp {
+  display: flex;
+  gap: 32px;
+  margin-top: 16px;
+  flex-wrap: wrap;
+}
+.stamp dt { font-size: 11px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); margin: 0; }
+.stamp dd { font-size: 14px; font-variant-numeric: tabular-nums; margin: 0 0 8px 0; }
+.stamp dd b { font-weight: 600; color: var(--accent); }
+
+/* verdict — three blocks, no rounded corners, separated by a single hairline */
+.verdict-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0;
+  border: 1px solid var(--rule);
+}
+.verdict-row > div {
+  padding: 20px;
+  border-right: 1px solid var(--rule);
+}
+.verdict-row > div:last-child { border-right: 0; }
+.verdict-row h3 { color: var(--muted); margin-bottom: 8px; }
+.verdict-row .val {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+}
+.verdict-row .meta {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin-top: 8px;
+}
+
+/* asymmetry list — clinical, citation-rich, never alarming */
+table.findings {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+table.findings th, table.findings td {
+  text-align: left;
+  vertical-align: top;
+  padding: 12px 16px 12px 0;
+  border-bottom: 1px solid var(--rule);
+}
+table.findings th {
+  font-weight: 400;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+table.findings td.n { width: 4ch; color: var(--muted); font-variant-numeric: tabular-nums; }
+table.findings td.t { width: 14ch; font-weight: 600; }
+table.findings td.cite { font-size: 12px; color: var(--muted); }
+table.findings td.finding em { color: var(--accent); font-style: normal; }
+table.findings td.was {
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--alert);
+  background: transparent;
+  border-left: 2px solid var(--rule);
+  padding: 4px 12px;
+}
+
+/* range console — single hairline top and bottom, no panels */
+.range {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 32px;
+  padding: 24px 0;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+.range .panel { padding: 0; }
+.range label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); }
+.range .ctrl {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0 16px 0;
+}
+.range input[type="range"] { flex: 1; accent-color: var(--accent); }
+.range .readout { font-variant-numeric: tabular-nums; width: 5ch; text-align: right; }
+.range .axes { font-size: 12px; color: var(--muted); margin-bottom: 16px; }
+.range .groups { display: flex; flex-wrap: wrap; gap: 12px; }
+.range .grp {
+  border: 1px solid var(--rule);
+  padding: 8px 12px;
+  min-width: 132px;
+}
+.range .grp.outlier { border-color: var(--alert); }
+.range .grp.near    { border-color: var(--accent); }
+.range .grp.identical { border-color: var(--good); }
+.range .grp-hd { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
+.range .chip {
+  font-size: 10px; padding: 1px 4px; text-transform: uppercase; letter-spacing: 0.06em;
+  font-weight: 600; color: var(--paper); background: var(--ink);
+}
+.range .chip.outlier { background: var(--alert); }
+.range .chip.near    { background: var(--accent); }
+.range .chip.identical { background: var(--good); }
+.range .members { font-size: 11px; color: var(--muted); line-height: 1.4; }
+
+/* pipeline block — monospace, no chrome, fits in container */
+pre.pipeline {
+  background: transparent;
+  border: 1px solid var(--rule);
+  padding: 16px 20px;
+  margin: 0;
+  font-size: 12px;
+  overflow-x: auto;
+}
+pre.pipeline .c { color: var(--muted); }
+pre.pipeline .k { color: var(--accent); }
+pre.pipeline .g { color: var(--accent); }
+
+/* footer — receipt line */
+.receipt {
+  margin-top: 32px;
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+.receipt b { font-weight: 600; color: var(--ink); }
+
+/* responsive */
+@media (max-width: 720px) {
+  .verdict-row { grid-template-columns: 1fr; }
+  .verdict-row > div { border-right: 0; border-bottom: 1px solid var(--rule); }
+  .verdict-row > div:last-child { border-bottom: 0; }
+  .range { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}
+</style>
+</head>
+<body>
+<main class="wrap">
+
+<header>
+  <p class="eyebrow">Diagnostic Variant · L0 → L5</p>
+  <h1>Signature Bench</h1>
+  <p class="lede">An audit of the measurement stack. Asymmetry is the primary signal — lopsidedness is the stop hook that names, not decides, what an operator must choose. <a href="docs/SIGNATURE-LAYER.md">SIGNATURE-LAYER.md</a> carries the source.</p>
+  <dl class="stamp">
+    <div><dt>measured</dt><dd><b>2026-08-24</b></dd></div>
+    <div><dt>suite</dt><dd><b>796</b> pass · <b>2</b> skip</dd></div>
+    <div><dt>lint</dt><dd>clean</dd></div>
+    <div><dt>policy</dt><dd><b>22</b>/22 claims resolve</dd></div>
+    <div><dt>variant</dt><dd>diagnostic</dd></div>
+  </dl>
+</header>
+
+<section>
+  <div class="section-head">
+    <h2>The verdict, in three readings</h2>
+    <p>Measured states are checkable from inside this session. Judged states name the decision the operator owns. Not-complete lists what the build did not finish.</p>
+  </div>
+  <div class="verdict-row">
+    <div>
+      <h3>Measured</h3>
+      <div class="val">796 / 798</div>
+      <p class="meta">22/22 policy citations resolve · 0 style leaks · 1 module with zero test references</p>
+    </div>
+    <div>
+      <h3>Judged</h3>
+      <div class="val">Open</div>
+      <p class="meta">CLI vs API drift · spatial.py wiring · _MARKERS stale · proximity universal-axis guard</p>
+    </div>
+    <div>
+      <h3>Not complete</h3>
+      <div class="val">4 open</div>
+      <p class="meta">workflow_adapter.py · in-package hooks inert · compliance beside pipeline, not inside it · CLI 12 concepts behind API</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="section-head">
+    <p class="eyebrow">Findings · the asymmetries the build named</p>
+    <h2>Where the lopsidedness lives</h2>
+    <p>Each row carries a citation to the source line. None of these is fixed — naming them is the deliverable; deciding them is the operator's.</p>
+  </div>
+  <table class="findings">
+    <thead>
+      <tr><th>#</th><th>Finding</th><th>What was measured</th><th>Citation</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="n">1</td>
+        <td class="t">Surface drift</td>
+        <td class="finding">Development moved <em>CLI → API → MCP</em> and never returned. <strong>12 concepts</strong> have API + MCP but no CLI path; <strong>3</strong> are CLI-only. The oldest surface is the one with the smallest growth edge.</td>
+        <td class="cite"><a href="docs/SIGNATURE-LAYER.md#asymmetry-1">SIGNATURE-LAYER §1</a></td>
+      </tr>
+      <tr>
+        <td class="n">2</td>
+        <td class="t">Reach imbalance</td>
+        <td class="finding"><code>session</code> at <em>75 / 0 / 8</em> (api/cli/mcp). <code>governance</code> is the only balanced module at 17 / 11 / 9. Three internals (<code>synthesis</code>, <code>pos_engine</code>, <code>timeout_gate</code>) have zero surface reach — and that is coherent.</td>
+        <td class="cite"><a href="docs/SIGNATURE-LAYER.md#asymmetry-2">SIGNATURE-LAYER §2</a></td>
+      </tr>
+      <tr>
+        <td class="n">3</td>
+        <td class="t">Unwired module</td>
+        <td class="finding"><code>spatial.py</code> is built (325 lines), tested (<code>test_spatial.py</code>), but has <em>zero</em> in-package importers. The earlier "6 MCP refs" finding was a name collision with the <code>spatial</code> automation pedal.</td>
+        <td class="cite"><a href="docs/SIGNATURE-LAYER.md#asymmetry-3">SIGNATURE-LAYER §3</a></td>
+      </tr>
+      <tr>
+        <td class="n">4</td>
+        <td class="t">Catalogue trap</td>
+        <td class="finding"><code>canvas-gold</code> at <em>3.4457 bpp</em> reads 2.3× the next image — but it is an oil painting on visible canvas weave, not a depth plane. A header cannot tell you what something is made of. <code>read_visual</code> records the question in <code>unmeasured</code> rather than naming a medium.</td>
+        <td class="cite"><a href="docs/SIGNATURE-LAYER.md#asymmetry-4">SIGNATURE-LAYER §4</a></td>
+      </tr>
+      <tr>
+        <td class="n">5</td>
+        <td class="t">Skill direction</td>
+        <td class="finding">The layer is <em>upstream / downstream</em> bound, not flat. <code>gated-execution × wardrobe</code> compose at the seam (6 + 4 = 10, seam at 6→7); <code>start-group</code> sits upstream and cannot fold into that merge — it hands a sealed package <em>in</em>, not dressed output <em>out</em>.</td>
+        <td class="cite"><a href="docs/SIGNATURE-LAYER.md#asymmetry-5">SIGNATURE-LAYER §5</a></td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <div class="section-head">
+    <p class="eyebrow">Y-Lens · range · live</p>
+    <h2>The catalogue proximity console</h2>
+    <p>Two faders over the same <code>xobpm.proximity.cluster</code> the suite pins at five tolerances. Records come from <a href="docs/bench-data.json"><code>docs/bench-data.json</code></a>; the cluster algorithm runs in the browser so the fader never blocks on the host.</p>
+  </div>
+  <div class="range">
+    <div class="panel">
+      <label for="tolA">Pictures · 604×453 group</label>
+      <div class="ctrl">
+        <input type="range" id="tolA" min="0" max="30" value="8" step="1" aria-describedby="axesA">
+        <span class="readout" id="tolAOut">0.08</span>
+      </div>
+      <div class="axes" id="axesA">—</div>
+      <div class="groups" id="grpA"></div>
+    </div>
+    <div class="panel">
+      <label for="tolB">Audio · mastering-stage WAVs</label>
+      <div class="ctrl">
+        <input type="range" id="tolB" min="0" max="30" value="8" step="1" aria-describedby="axesB">
+        <span class="readout" id="tolBOut">0.08</span>
+      </div>
+      <div class="axes" id="axesB">—</div>
+      <div class="groups" id="grpB"></div>
+    </div>
+  </div>
+  <p class="receipt" id="totals">—</p>
+</section>
+
+<section>
+  <div class="section-head">
+    <p class="eyebrow">The pipeline · end to end</p>
+    <h2>The four commands that produce the verdict above</h2>
+    <p>Three are checks; one is the data this console consumes. Run them in order. Anything other than the printed counts is the suite telling you it has drifted.</p>
+  </div>
+  <pre class="pipeline"><span class="c"># L4 — policy resolves against the tree</span>
+uv run python -m pytest tests/test_compliance.py -q    <span class="c">→ 35 passed</span>
+
+<span class="c"># L4 — the load-bearing tests</span>
+uv run python -m pytest tests/test_load_bearing.py -q  <span class="c">→ 25 passed</span>
+
+<span class="c"># the data this console clusters on</span>
+uv run python scripts/render_bench.py                  <span class="c">→ writes docs/bench-data.json, exit 0</span>
+
+<span class="c"># the whole stack</span>
+uv run python -m pytest -q -W error                    <span class="c">→ 796 passed, 2 skipped</span>
+uv run ruff check .                                    <span class="c">→ All checks passed</span></pre>
+</section>
+
+<footer>
+  <p class="receipt">
+    Measured 2026-08-24 against <code>~/Pictures/chapter-x</code> (14 files) and <code>~/Music/my_catalogue</code> (6 files, 939 MB). Filenames are reference, never the decision. Classifier pre-flight on intent: <b>ALLOW_SAFE</b>, reversibility <b>DETERMINISTIC_INVERTIBLE</b>, source <b>operator://console</b>, noise <b>0.695</b>, confidence <b>1.0</b>. <a href="docs/bench-data.json">bench-data.json</a> · <a href="scripts/render_bench.py">render_bench.py</a> · <a href="docs/SIGNATURE-LAYER.md">SIGNATURE-LAYER.md</a>
+  </p>
+</footer>
+
+</main>
+
+<script>
+/* ----------------------------------------------------------------
+   Runtime. Cluster runs in the browser from data the wrapper
+   script wrote; the JS port was verified against the Python
+   reference at five tolerances (0.0 / 0.03 / 0.08 / 0.15 / 0.30)
+   on both catalogues — identical groupings.
+   ---------------------------------------------------------------- */
+const D={
+  pics:[
+    {s:"Bloom.jpg",w:720,h:477,b:28585,bpp:0.6659},
+    {s:"Cluster.jpg",w:604,h:453,b:28288,bpp:0.8271},
+    {s:"Duotone.jpg",w:604,h:453,b:23384,bpp:0.6837},
+    {s:"Fringe.jpg",w:604,h:453,b:21623,bpp:0.6322},
+    {s:"Haze.jpg",w:604,h:453,b:19911,bpp:0.5822},
+    {s:"Panorama.jpg",w:604,h:453,b:12285,bpp:0.3592},
+    {s:"Reflection.jpg",w:604,h:453,b:15335,bpp:0.4484},
+    {s:"Shadow.jpg",w:604,h:453,b:5649,bpp:0.1652},
+    {s:"Starburst.jpg",w:720,h:477,b:37806,bpp:0.8806},
+    {s:"Trails.jpg",w:720,h:477,b:63005,bpp:1.4676},
+    {s:"Wispy.jpg",w:604,h:453,b:14213,bpp:0.4156},
+    {s:"california-sunset.jpg",w:604,h:453,b:32182,bpp:0.941},
+    {s:"canvas-gold.jpg",w:436,h:574,b:107792,bpp:3.4457},
+    {s:"fat-gran.jpg",w:604,h:453,b:23843,bpp:0.6971}
+  ],
+  trks:[
+    {s:"001 Scene 1.wav",b:69948028,dur:198.26},
+    {s:"@@Audioslave - Be Yourself (IrfanKabir Remix) @@ .wav",b:117054218,dur:331.77},
+    {s:"Nostalgiaintro 3.wav",b:105448144,dur:298.89},
+    {s:"Trap.wav",b:525340852,dur:1489.06},
+    {s:"web (1).wav",b:48121956,dur:136.4},
+    {s:"web.wav",b:48121956,dur:136.4}
+  ]
+};
+const AXES={pics:["w","h","px","ar","bpp","b"],trks:["b","dur","sample_rate","bit_depth","channels"]};
+const LABEL={w:"width",h:"height",px:"pixels",ar:"aspect_ratio",bpp:"bits/pixel",b:"bytes",dur:"duration_s",sample_rate:"sample_rate",bit_depth:"bit_depth",channels:"channels"};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const informative=(recs,axes)=>axes.filter(a=>new Set(recs.map(r=>r[a])).size>1);
+const dist=(a,b,axes)=>{if(!axes.length)return null;let t=0;for(const k of axes){const va=a[k],vb=b[k],sc=Math.max(Math.abs(va),Math.abs(vb));t+=sc===0?0:Math.abs(va-vb)/sc;}return t/axes.length;};
+function cluster(recs,axes,tol){
+  const p={},id=r=>r.s;recs.forEach(r=>p[id(r)]=id(r));
+  const find=x=>{while(p[x]!==x){p[x]=p[p[x]];x=p[x];}return x;};
+  const ident=new Set();
+  for(let i=0;i<recs.length;i++)for(let j=i+1;j<recs.length;j++){
+    const d=dist(recs[i],recs[j],axes);if(d===null)continue;
+    if(d<=tol){const a=find(id(recs[i])),b=find(id(recs[j]));if(a!==b)p[a]=b;}
+    if(d===0){ident.add(id(recs[i]));ident.add(id(recs[j]));}
+  }
+  const g={};recs.forEach(r=>{const k=find(id(r));(g[k]=g[k]||[]).push(id(r));});
+  return Object.values(g).map(m=>({members:m.sort(),kind:m.length===1?"outlier":m.every(x=>ident.has(x))?"identical":"near"}))
+    .sort((a,b)=>b.members.length-a.members.length||a.members[0].localeCompare(b.members[0]));
+}
+function renderGroups(el,cl){
+  el.innerHTML=cl.map(c=>`<div class="grp ${c.kind}"><div class="grp-hd"><span class="chip ${c.kind}">${c.kind}</span><span class="readout">${c.members.length} m</span></div><div class="members">${c.members.map(esc).join("<br>")}</div></div>`).join("");
+}
+function axesLine(el,ax,total){
+  const dropped=total.filter(a=>!ax.includes(a));
+  el.innerHTML=`${ax.length} informative: ${ax.map(a=>LABEL[a]).join(" · ")||"—"}`+(dropped.length?` <span class="receipt">— ${dropped.length} constant dropped: ${dropped.map(a=>LABEL[a]).join(", ")}</span>`:"");
+}
+function update(){
+  const tA=+document.getElementById("tolA").value/100,tB=+document.getElementById("tolB").value/100;
+  document.getElementById("tolAOut").textContent=tA.toFixed(2);
+  document.getElementById("tolBOut").textContent=tB.toFixed(2);
+  const g604=D.pics.filter(p=>p.w===604);
+  const axP=informative(g604,AXES.pics),axT=informative(D.trks,AXES.trks);
+  axesLine(document.getElementById("axesA"),axP,AXES.pics);
+  axesLine(document.getElementById("axesB"),axT,AXES.trks);
+  const cP=cluster(g604,axP,tA),cT=cluster(D.trks,axT,tB);
+  renderGroups(document.getElementById("grpA"),cP);
+  renderGroups(document.getElementById("grpB"),cT);
+  document.getElementById("totals").textContent=`pictures 604×453 · ${cP.length} groups    audio · ${cT.length} groups`;
+}
+["tolA","tolB"].forEach(i=>document.getElementById(i).addEventListener("input",update));
+update();
+</script>
+</body>
+</html>

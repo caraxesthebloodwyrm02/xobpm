@@ -260,3 +260,38 @@ class TestWorkflowCommand:
         assert code == cli.EXIT_BAD_INPUT or code == cli.EXIT_INTERNAL_FAIL
         data = json.loads(out.getvalue())
         assert data.get("allowed") is False
+
+
+class TestCliEnvVars:
+    """Validate standard flag > env var > default precedence in parser construction."""
+
+    def test_serve_parser_defaults(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("XOBPM_HOST", raising=False)
+        monkeypatch.delenv("XOBPM_PORT", raising=False)
+        parser = cli.build_parser()
+        args = parser.parse_args(["serve"])
+        assert args.host == "127.0.0.1"
+        assert args.port == 8080
+
+    def test_serve_parser_env_var_override(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("XOBPM_HOST", "127.0.0.2")
+        monkeypatch.setenv("XOBPM_PORT", "9090")
+        parser = cli.build_parser()
+        args = parser.parse_args(["serve"])
+        assert args.host == "127.0.0.2"
+        assert args.port == 9090
+
+    def test_serve_parser_explicit_flag_beats_env_var(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("XOBPM_HOST", "127.0.0.2")
+        monkeypatch.setenv("XOBPM_PORT", "9090")
+        parser = cli.build_parser()
+        args = parser.parse_args(["serve", "--host", "127.0.0.3", "--port", "9191"])
+        assert args.host == "127.0.0.3"
+        assert args.port == 9191
+
+    def test_mcp_parser_defaults_and_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("XOBPM_PORT", "8888")
+        parser = cli.build_parser()
+        args = parser.parse_args(["mcp", "--sse"])
+        assert args.port == 8888
+        assert args.sse is True

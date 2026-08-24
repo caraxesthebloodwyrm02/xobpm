@@ -22,14 +22,13 @@ are six, and the sixth (``sites``) lands in mid.
 
 from __future__ import annotations
 
-import os
 import subprocess
 from pathlib import Path
 from typing import Final
 
 from ..binding import ArgvBinding, EnvBinding
 from ..knob import Knob
-from ..paths import galvastron_root
+from ..paths import galvastron_root, subprocess_env
 from ..pedal import Pedal, Rack
 
 # Defaults read from cmd/tron-health/eq.go. Note HI is 96, not the 0 that file's
@@ -86,7 +85,7 @@ def list_probes(root: Path | None = None, *, timeout: int = 30) -> tuple[str, ..
             text=True,
             timeout=timeout,
             cwd=root,
-            env=dict(os.environ),
+            env=subprocess_env(),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):

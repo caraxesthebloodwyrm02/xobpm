@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from .binding import PhraseBinding
 from .board import Board, Frame
@@ -46,7 +46,20 @@ def make_crossover_pedal() -> Pedal:
         doc="Splits audio spectrum at split_freq to anchor sub-bass in mono while expanding high-band spatial width.",
         knobs=(
             Knob("split_freq", kind="float", lo=20.0, hi=500.0, default=120.0, unit="Hz", doc="Crossover frequency"),
-            Knob("low_width", kind="float", lo=0.0, hi=1.0, default=1.0, unit="x", doc="Low-band sub stereo width (1.0 = mono punch)"),
+            Knob(
+                "low_width",
+                kind="float",
+                lo=0.0,
+                hi=1.0,
+                default=1.0,
+                unit="x",
+                doc=(
+                    "Low-band sub stereo width. Polarity is INVERTED (opposite) relative to "
+                    "its 'x'-unit siblings stereo_width/high_width: there, larger x means "
+                    "wider (1.0=neutral..3.0=widest). Here, larger x means narrower "
+                    "(1.0=mono punch/narrowest..0.0=widest)."
+                ),
+            ),
             Knob("high_width", kind="float", lo=1.0, hi=3.0, default=1.0, unit="x", doc="High-band diffusion width"),
         ),
         binding=PhraseBinding(template="crossover:split={split_freq}Hz,low={low_width}x,high={high_width}x", dialect="dsp"),
@@ -297,14 +310,16 @@ class AutomationController:
         rather than inside the callable.
         """
         pedal = self.rack.get(name)
+        from .binding import PythonBinding
         if pedal.binding is None or pedal.binding.kind != "python":
             raise FxError(f"pedal {name!r} is not a python-bound callable")
+        binding = cast(PythonBinding, pedal.binding)
         coerced = pedal.coerce({**{k.name: k.default for k in pedal.knobs
                                    if k.default is not None}, **values})
         return {
             "pedal": pedal.name,
             "executable": not pedal.effective_mutates,
-            **pedal.binding.render(coerced),
+            **binding.render(coerced),
         }
 
     def generate_thermal_washout_board(

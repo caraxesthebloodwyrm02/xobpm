@@ -18,7 +18,7 @@ under a prefix so two catalogs cannot silently shadow each other.
 from __future__ import annotations
 
 import re
-from typing import Final
+from typing import Final, Literal
 
 _SLUG_ILLEGAL: Final[re.Pattern[str]] = re.compile(r"[^a-zA-Z0-9_]+")
 
@@ -42,7 +42,7 @@ def slug(text: str) -> str:
     return out
 
 
-def infer_kind(default: str | None) -> str:
+def infer_kind(default: str | None) -> Literal["float", "int", "str", "bool"]:
     """Guess a knob kind from a catalog's string default.
 
     Env catalogs are all-strings, but treating ``TRON_DISPATCH_DEPTH="0"`` as a

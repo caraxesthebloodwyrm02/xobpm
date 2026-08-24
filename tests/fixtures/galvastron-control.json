@@ -100,12 +100,6 @@
       "scope": "bonnie",
       "default": "0.01",
       "effect": "sets the lowest accepted stability"
-    },
-    {
-      "name": "TRON_DISPATCH_DEPTH",
-      "scope": "bonnie",
-      "default": "0",
-      "effect": "stops nested dispatches at the policy depth ceiling"
     }
   ],
   "surfaces": [

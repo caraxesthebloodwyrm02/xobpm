@@ -24,14 +24,13 @@ Three measured host facts are handled explicitly:
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 from pathlib import Path
 from typing import Any
 
 from ..binding import ArgvBinding, EnvBinding
 from ..knob import Knob
-from ..paths import galvastron_root
+from ..paths import galvastron_root, subprocess_env
 from ..pedal import Pedal, Rack
 
 CONTROL_SCHEMA = "galvastron.control.v1"
@@ -67,9 +66,10 @@ def read_control_json(
             f"{binary} not built. Run `make build` in {root} first."
         )
 
-    env = dict(os.environ)
-    env["TRON_OPERATOR"] = operator
-    env["GALVASTRON_DATA_POLICY"] = policy
+    env = subprocess_env(extra={
+        "TRON_OPERATOR": operator,
+        "GALVASTRON_DATA_POLICY": policy,
+    })
 
     try:
         completed = subprocess.run(  # noqa: S603 - argv is a list; shell is never used

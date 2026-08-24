@@ -226,6 +226,65 @@ class TestAutomationHarvest:
         assert all(p.effective_mutates is False for p in rack.pedals.values())
 
 
+class TestFixtureIntegrity:
+    """Validate that the captured fixture files strictly conform to the expected schemas."""
+
+    def test_galvastron_fixture_schema(self, control_payload) -> None:
+        assert isinstance(control_payload, dict)
+        assert control_payload.get("schema_version") == CONTROL_SCHEMA
+
+        # Check policy block
+        policy = control_payload.get("policy")
+        assert isinstance(policy, dict)
+        for key in ("telemetry", "permissions", "retention", "admin", "request_paths", "autonomy"):
+            assert key in policy
+
+        # Check configuration block
+        config = control_payload.get("configuration")
+        assert isinstance(config, list) and len(config) > 0
+        for entry in config:
+            assert isinstance(entry.get("name"), str) and entry["name"]
+            assert isinstance(entry.get("scope"), str)
+            assert "default" in entry
+
+        # Check surfaces and commands
+        surfaces = control_payload.get("surfaces")
+        assert isinstance(surfaces, list) and len(surfaces) > 0
+        for surface in surfaces:
+            assert isinstance(surface.get("name"), str) and surface["name"]
+            commands = surface.get("commands")
+            assert isinstance(commands, list) and len(commands) > 0
+            for cmd in commands:
+                assert isinstance(cmd.get("name"), str) and cmd["name"]
+                assert isinstance(cmd.get("request_path"), str) and cmd["request_path"]
+                assert isinstance(cmd.get("access"), str)
+                assert isinstance(cmd.get("mutation"), bool)
+                assert isinstance(cmd.get("output"), str)
+
+    def test_mangrove_fixture_schema(self, registry_entries) -> None:
+        assert isinstance(registry_entries, list)
+        assert len(registry_entries) == 13, "mangrove phase registry must have exactly 13 phases"
+
+        for entry in registry_entries:
+            assert isinstance(entry.get("name"), str) and entry["name"]
+            assert isinstance(entry.get("module"), str) and entry["module"]
+            assert isinstance(entry.get("handler"), str) and entry["handler"]
+            assert isinstance(entry.get("doc"), str)
+
+            sig = entry.get("signature")
+            assert sig is None or isinstance(sig, dict)
+            if isinstance(sig, dict):
+                for param_name, param_type in sig.items():
+                    assert isinstance(param_name, str)
+                    assert isinstance(param_type, str)
+
+            param_map = entry.get("param_map")
+            assert isinstance(param_map, list)
+            if isinstance(sig, dict):
+                for p in param_map:
+                    assert p in sig, f"param_map item {p} must exist in signature {sig}"
+
+
 @pytest.mark.skipif(
     not (galvastron_root() / "bin" / "galvastron").exists(),
     reason="galvastron not built; run `make build` to exercise the live catalog",
@@ -244,3 +303,4 @@ def test_live_mangrove_matches_the_fixture_shape(registry_entries) -> None:
     live = harvest_mangrove()
     fixture = harvest_mangrove(entries=registry_entries)
     assert set(live.names()) == set(fixture.names())
+

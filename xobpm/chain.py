@@ -51,7 +51,7 @@ _EXP_PATTERN: Final[re.Pattern[str]] = re.compile(
     r"^(-?[0-9.]+)\^(-?[0-9.]+)(?:@([0-9]+))?$"
 )
 _NAMED_PATTERN: Final[re.Pattern[str]] = re.compile(
-    rf"^([a-zA-Z_][a-zA-Z0-9_]*)=([{_ARG_CHARS}]+)$"
+    rf"^(?:--?)?([a-zA-Z_][a-zA-Z0-9_]*)=([{_ARG_CHARS}]+)$"
 )
 
 
@@ -202,6 +202,7 @@ def parse_step(text: str) -> Step:
         name_match = _NAMED_PATTERN.match(token)
         if name_match:
             key, raw = name_match.groups()
+            key = key.lstrip("-")
             if key in named:
                 raise ChainError(f"step {text!r}: knob {key!r} set twice")
             named[key] = parse_value(raw)
@@ -230,3 +231,40 @@ def parse_chain(text: str) -> list[Step]:
 def render_chain(steps: list[Step]) -> str:
     """Inverse of :func:`parse_chain`, for round-trip display."""
     return "/".join(step.render() for step in steps)
+
+
+def expand_chain(rack: Any, steps: list[Step]) -> dict[str, dict[str, str]]:
+    """Expand steps (typically a preset's, naming only the knobs it sweeps) into
+    a full per-pedal, per-knob token map against ``rack`` — every knob named, the
+    swept ones with their sweep token verbatim, everything else at its own
+    default. This is the "consumer-equivalent chain" derivation studio.js's
+    ``buildChainString()`` performs client-side; ``xobpm/api.py``'s
+    ``/api/chain/expand`` and ``tests/test_preset_parity.py`` both need the same
+    shape, so it lives here rather than duplicated in each.
+
+    Only named arguments are supported (every shipped preset uses them
+    exclusively) — a positional argument raises :class:`ChainError` rather than
+    being guessed at, as does a step naming a pedal absent from ``rack``.
+    """
+    overrides: dict[str, dict[str, str]] = {}
+    for step in steps:
+        if step.pedal not in rack:
+            raise ChainError(f"unknown pedal {step.pedal!r} in chain")
+        if step.positional:
+            raise ChainError(f"step {step.render()!r}: expand_chain only supports named arguments")
+        pedal_overrides = overrides.setdefault(step.pedal, {})
+        for knob_name, value in step.named.items():
+            pedal_overrides[knob_name] = _render_value(value)
+
+    tokens: dict[str, dict[str, str]] = {}
+    for pedal in rack:
+        pedal_tokens = {}
+        for knob in pedal.knobs:
+            if knob.name in overrides.get(pedal.name, {}):
+                pedal_tokens[knob.name] = overrides[pedal.name][knob.name]
+            elif knob.kind == "bool":
+                pedal_tokens[knob.name] = "true" if knob.default else "false"
+            else:
+                pedal_tokens[knob.name] = str(knob.default)
+        tokens[pedal.name] = pedal_tokens
+    return tokens
