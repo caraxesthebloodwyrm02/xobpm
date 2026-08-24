@@ -28,6 +28,11 @@ from .automation import build_automation_rack
 from .board import Board, BoardError
 from .chain import ChainError, expand_chain, parse_chain
 from .emit import EmitError, emit
+from .guardrails import (
+    GuardrailViolationError,
+    validate_host,
+    validate_payload_size,
+)
 from .knob import KnobError
 from .patch import PatchError, load_rig
 from .pedal import PedalError, Rack
@@ -810,6 +815,28 @@ class XobpmApiServer:
 
             # Read body
             content_length = int(headers.get("content-length", 0))
+
+            # Apply API safeguards (host validation & payload size boundary)
+            host_header = headers.get("host", "127.0.0.1")
+            try:
+                validate_host(host_header)
+                validate_payload_size(content_length)
+            except GuardrailViolationError as g_err:
+                response = HttpResponse.json(g_err.to_dict(), status=g_err.status_code)
+                # Live access log to console
+                t_elapsed_ms = (time.time() - t_start) * 1000.0
+                print(f"[{time.strftime('%H:%M:%S')}] ✕ {method} {path} → {response.status} ({t_elapsed_ms:.2f}ms) [GUARDRAIL: {g_err.guardrail}]", file=sys.stderr, flush=True)
+                res_lines = [f"HTTP/1.1 {response.status} Guardrail Refusal"]
+                if response.headers:
+                    for hk, hv in response.headers.items():
+                        res_lines.append(f"{hk}: {hv}")
+                res_lines.append("\r\n")
+                writer.write("\r\n".join(res_lines).encode("utf-8"))
+                if response.body:
+                    writer.write(response.body)
+                await writer.drain()
+                return
+
             body = b""
             if content_length > 0:
                 body = await reader.readexactly(content_length)
@@ -907,6 +934,7 @@ class XobpmApiServer:
 
     async def start(self, host: str = "127.0.0.1", port: int = 8080) -> asyncio.Server:
         """Starts the async/await HTTP server bound strictly to localhost."""
+        validate_host(host)
         self.server = await asyncio.start_server(self.handle_client, host, port, reuse_address=True)
         return self.server
 

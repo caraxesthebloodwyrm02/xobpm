@@ -70,7 +70,7 @@ select = ["B", "E", "F", "I", "S", "UP", "W"]
 ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**/*.py" = ["S101", "S110"]  # Allow assert and try-except-pass in tests
+"tests/**/*.py" = ["S101", "S105", "S106", "S110"]  # Allow assert, mock secrets, and try-except-pass in tests
 "xobpm/harvest/*.py" = ["S603"]  # Harvest shells out to catalog binaries; argv is always a list
 "xobpm/run.py" = ["S603"]  # Executor shells out to read-only targets; argv is always a list
 "xobpm/cli.py" = ["S603", "S607"]  # CLI shells out to uv and git; argv is a list, shell is False

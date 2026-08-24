@@ -26,6 +26,7 @@ from . import (
     compliance,
     datagraph,
     fastapi_app,
+    guardrails,
     measure,
     modality,
     pos_engine,
@@ -86,6 +87,16 @@ from .governance import (
     RecognitionFactor,
     ReversibilityLevel,
     RollbackToken,
+)
+from .guardrails import (
+    ApiGuardrailConfig,
+    GuardrailViolationError,
+    SlidingWindowRateLimiter,
+    redact_sensitive_content,
+    validate_chain_complexity,
+    validate_host,
+    validate_metric_records,
+    validate_payload_size,
 )
 from .knob import Knob, KnobError, KnobRangeError, KnobTypeError
 from .mcp_server import XobpmMcpServer
@@ -220,4 +231,14 @@ __all__ = [
     # Compliance layer — policy as data, plus its three renderings
     "compliance",
     "verify_render",
+    # Guardrails layer — API-scoped safeguards
+    "guardrails",
+    "ApiGuardrailConfig",
+    "GuardrailViolationError",
+    "SlidingWindowRateLimiter",
+    "validate_host",
+    "validate_payload_size",
+    "validate_chain_complexity",
+    "validate_metric_records",
+    "redact_sensitive_content",
 ]
