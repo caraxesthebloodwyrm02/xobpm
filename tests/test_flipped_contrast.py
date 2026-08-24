@@ -16,14 +16,13 @@ Each test below closes the exact `Missing` lines reported by
 
 from __future__ import annotations
 
-import copy
 import pickle
 
 import pytest
 
 # ── Phase F1: 99% → 100% ──────────────────────────────────────────────
-from xobpm.timeout_gate import GateResult, TimeoutConfig, adapt_budget
-from xobpm.proximity import Proximity
+from xobpm.proximity import Proximity  # noqa: E402
+from xobpm.timeout_gate import GateResult, TimeoutConfig, adapt_budget  # noqa: E402
 
 
 def test_timeout_gate_middle_ratio_no_change():
@@ -48,11 +47,10 @@ def test_proximity_dataclass_defaults_and_roundtrip():
 
 
 # ── Phase F2: 97% buckets ────────────────────────────────────────────
-from xobpm.dsp_adapter import EasyEffectsPresetGenerator
-from xobpm.emit import emit_plan, EmitError
-from xobpm.knob import Knob
-from xobpm.pedal import Pedal
-from xobpm.chain import parse_chain
+from xobpm.chain import parse_chain  # noqa: E402
+from xobpm.dsp_adapter import EasyEffectsPresetGenerator  # noqa: E402
+from xobpm.emit import emit_plan  # noqa: E402
+from xobpm.knob import Knob  # noqa: E402
 
 
 def test_dsp_adapter_bypass_interior():
@@ -94,7 +92,7 @@ def test_chain_parentheses_and_error():
 
 
 # ── Phase F3: 93% guardrails / resolver middle ───────────────────────
-from xobpm.guardrails import validate_chain_complexity
+from xobpm.guardrails import validate_chain_complexity  # noqa: E402
 
 
 def test_guardrails_mixed_separator_and_control_chars():
@@ -105,9 +103,9 @@ def test_guardrails_mixed_separator_and_control_chars():
 
 
 # ── Phase F4: api 76% sample (compliance/telemetry) ──────────────────
-import json
+import json  # noqa: E402
 
-from xobpm.api import HttpRequest, XobpmApiServer
+from xobpm.api import HttpRequest, XobpmApiServer  # noqa: E402
 
 
 @pytest.mark.asyncio
@@ -123,8 +121,8 @@ async def test_api_handle_health_and_compliance():
 
 
 # ── Phase F5: workflow 65-66% ───────────────────────────────────────
-from xobpm import workflow_engine
-from xobpm.workflow_adapter import run_pipeline_workflow
+from xobpm import workflow_engine  # noqa: E402
+from xobpm.workflow_adapter import run_pipeline_workflow  # noqa: E402
 
 
 def test_workflow_engine_and_adapter():
@@ -137,7 +135,7 @@ def test_workflow_engine_and_adapter():
 
 
 # ── Phase F6: modality 49% last (flipped last) ───────────────────────
-import app as app_module  # noqa: F401
+import app as app_module  # noqa: F401, E402
 
 
 def test_modality_read_any_and_proximity():
