@@ -16,6 +16,7 @@ from xobpm.guardrails import (
     SlidingWindowRateLimiter,
     redact_sensitive_content,
     validate_chain_complexity,
+    validate_command_safety,
     validate_host,
     validate_metric_records,
     validate_payload_size,
@@ -171,3 +172,53 @@ class TestFastApiEndpointGuardrails:
         res = synthesize_data_metrics(req)
         assert "total_records" in res
         assert res["total_records"] == 1
+
+
+class TestCommandSafetyGuardrails:
+    """Validates end-to-end command safety guardrails for .local exports, variable prefixing, wildcards, and redirection."""
+
+    def test_local_export_references_prohibited(self) -> None:
+        commands = [
+            "export FOO=1 && source .env.local",
+            "source .local/env",
+            "export PATH=/tmp/.local/bin:$PATH",
+            ". .env.local",
+        ]
+        for cmd in commands:
+            with pytest.raises(GuardrailViolationError) as exc_info:
+                validate_command_safety(cmd)
+            assert exc_info.value.guardrail == "local_export_guardrail"
+
+    def test_variable_prefixing_prohibited(self) -> None:
+        commands = [
+            "VAR=1 python script.py",
+            "FOO=bar BAR=baz pytest",
+            "XOBPM_HOST=127.0.0.1 xobpm serve",
+        ]
+        for cmd in commands:
+            with pytest.raises(GuardrailViolationError) as exc_info:
+                validate_command_safety(cmd)
+            assert exc_info.value.guardrail == "variable_prefixing_guardrail"
+
+    def test_io_redirection_prohibited(self) -> None:
+        commands = [
+            "echo hello > out.txt",
+            "cat < input.txt",
+            "python script.py >> log.txt",
+            "cmd 2> err.log",
+        ]
+        for cmd in commands:
+            with pytest.raises(GuardrailViolationError) as exc_info:
+                validate_command_safety(cmd)
+            assert exc_info.value.guardrail == "io_redirection_guardrail"
+
+    def test_wildcards_prohibited(self) -> None:
+        commands = [
+            "ls *.py",
+            "rm -f temp_?",
+            "cat [a-z].txt",
+        ]
+        for cmd in commands:
+            with pytest.raises(GuardrailViolationError) as exc_info:
+                validate_command_safety(cmd)
+            assert exc_info.value.guardrail == "wildcard_guardrail"

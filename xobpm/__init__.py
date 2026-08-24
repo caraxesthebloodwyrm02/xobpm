@@ -94,6 +94,7 @@ from .guardrails import (
     SlidingWindowRateLimiter,
     redact_sensitive_content,
     validate_chain_complexity,
+    validate_command_safety,
     validate_host,
     validate_metric_records,
     validate_payload_size,
@@ -239,6 +240,7 @@ __all__ = [
     "validate_host",
     "validate_payload_size",
     "validate_chain_complexity",
+    "validate_command_safety",
     "validate_metric_records",
     "redact_sensitive_content",
 ]

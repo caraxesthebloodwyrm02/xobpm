@@ -59,6 +59,10 @@ class ApiGuardrailConfig:
     enable_rate_limiting: bool = True
     rate_limit_rpm: int = 240  # Max requests per minute per client
     rate_limit_window_sec: float = 60.0
+    allow_local_exports: bool = False
+    allow_variable_prefixing: bool = False
+    allow_shell_redirection: bool = False
+    allow_shell_wildcards: bool = False
 
 
 # Regex patterns for detecting credentials, private keys, and tokens
@@ -130,11 +134,12 @@ def validate_chain_complexity(chain_dsl: str, config: ApiGuardrailConfig | None 
             guardrail="input_sanitization",
         )
 
-    # Check for shell metacharacters that should never appear in chain DSL
-    forbidden_chars = (";", "&", "|", "`", "$", "\x00")
-    if any(fc in chain_dsl for fc in forbidden_chars):
+    # Check for shell metacharacters that should never appear in chain DSL (excluding -> arrow separator)
+    sanitized_dsl = chain_dsl.replace("->", "")
+    forbidden_chars = (";", "&", "|", "`", "$", "\x00", ">", "<", "*", "?")
+    if any(fc in sanitized_dsl for fc in forbidden_chars):
         raise GuardrailViolationError(
-            "Chain DSL contains prohibited injection characters.",
+            "Chain DSL contains prohibited injection characters or metacharacters.",
             status_code=422,
             guardrail="input_sanitization",
         )
@@ -148,6 +153,47 @@ def validate_chain_complexity(chain_dsl: str, config: ApiGuardrailConfig | None 
             guardrail="chain_complexity",
             details={"steps_count": steps_count, "max_chain_steps": cfg.max_chain_steps},
         )
+
+
+def validate_command_safety(command_str: str, config: ApiGuardrailConfig | None = None) -> None:
+    """Guards command execution against unapproved .local exports, variable prefixing, wildcards, and I/O redirection."""
+    cfg = config or ApiGuardrailConfig()
+
+    # 1. Reject unapproved .local exports / .env.local references
+    if not cfg.allow_local_exports:
+        if re.search(r"(\.env\.local|\.local/|export\s+.*\.local|source\s+.*\.local|\.\s+.*\.local)", command_str, re.IGNORECASE):
+            raise GuardrailViolationError(
+                "Unapproved .local export or .env.local reference in command execution is prohibited.",
+                status_code=422,
+                guardrail="local_export_guardrail",
+            )
+
+    # 2. Reject unapproved inline variable assignment prefixing (e.g., VAR=val command)
+    if not cfg.allow_variable_prefixing:
+        if re.search(r"(?:^|[\;&|]\s*)[A-Za-z_][A-Za-z0-9_]*=\S+\s+", command_str):
+            raise GuardrailViolationError(
+                "Unapproved inline variable assignment prefixing without explicit permission is prohibited.",
+                status_code=422,
+                guardrail="variable_prefixing_guardrail",
+            )
+
+    # 3. Reject unapproved shell redirection patterns (>, >>, <, <<, 1>, 2>, &>)
+    if not cfg.allow_shell_redirection:
+        if re.search(r"(?:>>|>|<|<<|&>|1>|2>)", command_str):
+            raise GuardrailViolationError(
+                "Unapproved shell I/O redirection pattern in command execution is prohibited.",
+                status_code=422,
+                guardrail="io_redirection_guardrail",
+            )
+
+    # 4. Reject unapproved shell wildcards (*, ?, [...])
+    if not cfg.allow_shell_wildcards:
+        if re.search(r"[\*\?]|\[[^\]]+\]", command_str):
+            raise GuardrailViolationError(
+                "Unapproved shell wildcard or globbing pattern in command execution is prohibited.",
+                status_code=422,
+                guardrail="wildcard_guardrail",
+            )
 
 
 def validate_metric_records(records: list[Any], config: ApiGuardrailConfig | None = None) -> None:

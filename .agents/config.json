@@ -97,8 +97,21 @@
         "^chmod ",
         "^chown ",
         "^rm -rf /",
-        "^curl .* \\| bash"
-      ]
+        "^curl .* \\| bash",
+        "^.*\\.env\\.local.*",
+        "^.*\\.local/.*",
+        "^export .*\\.local.*",
+        "^source .*\\.local.*",
+        "^[A-Za-z_][A-Za-z0-9_]*=.*",
+        "^.*[>><<&|].*",
+        "^.*[\\*\\?].*"
+      ],
+      "guardrails": {
+        "allowLocalExports": false,
+        "allowVariablePrefixing": false,
+        "allowShellRedirection": false,
+        "allowShellWildcards": false
+      }
     },
     "outsideSandbox": {
       "allowExecution": false,

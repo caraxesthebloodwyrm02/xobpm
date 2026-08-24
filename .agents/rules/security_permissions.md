@@ -97,7 +97,20 @@ diverge, re-measure and update both.
 ^rm -rf /
 ^curl .* \| bash
 ^.*shell=True.*
+^.*\.env\.local.*                  # .local export sourcing prohibited
+^.*\.local/.*                     # .local file referencing prohibited
+^export .*\.local.*               # unapproved .local export prohibited
+^source .*\.local.*               # unapproved .local sourcing prohibited
+^[A-Za-z_][A-Za-z0-9_]*=.*        # unapproved inline variable prefixing prohibited
+^.*[>><<&|].*                     # unapproved shell I/O redirection & pipeline chaining prohibited
+^.*[\*\?].*                       # unapproved shell wildcards & globbing prohibited
 ```
+
+### Active Guardrail Rules (Strict End-to-End Enforcement)
+- **.local Exports**: Sourcing, exporting, or referencing `.env.local` or `.local/` paths without explicit permission is strictly prohibited and blocked end-to-end.
+- **Variable Prefixing**: Inline variable assignments preceding commands (e.g. `VAR=value cmd`) without explicit permission are denied.
+- **Shell Wildcards**: Globbing patterns (`*`, `?`, `[...]`) in unverified command execution contexts are blocked.
+- **I/O Redirection & Pipelines**: File redirections (`>`, `>>`, `<`, `<<`, `1>`, `2>`, `&>`) and unverified pipeline chaining are prohibited.
 
 ---
 

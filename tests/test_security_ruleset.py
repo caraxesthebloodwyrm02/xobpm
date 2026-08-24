@@ -232,3 +232,27 @@ def test_security_rules_file_exists_and_is_loadable() -> None:
         assert section in content, (
             f"Expected section {section!r} not found in security_permissions.md"
         )
+
+
+def test_local_export_and_variable_prefixing_denied_in_config_and_rules() -> None:
+    """Config files and security rules markdown must explicitly encode deny rules for .local exports and variable prefixing."""
+    cfg = json.loads(AGENTS_CONFIG.read_text(encoding="utf-8"))
+    denied_cmds = cfg["antigravity.permissions"]["terminal"]["deniedCommands"]
+    guardrails = cfg["antigravity.permissions"]["terminal"]["guardrails"]
+
+    assert any("local" in pat for pat in denied_cmds)
+    assert any("A-Za-z" in pat for pat in denied_cmds)
+    assert guardrails["allowLocalExports"] is False
+    assert guardrails["allowVariablePrefixing"] is False
+    assert guardrails["allowShellRedirection"] is False
+    assert guardrails["allowShellWildcards"] is False
+
+    rules_text = SECURITY_RULES.read_text(encoding="utf-8")
+    assert ".local export" in rules_text or ".env.local" in rules_text
+    assert "variable prefixing" in rules_text or "inline variable" in rules_text
+
+    claude_settings = REPO / ".claude" / "settings.local.json"
+    if claude_settings.exists():
+        c_cfg = json.loads(claude_settings.read_text(encoding="utf-8"))
+        c_denied = c_cfg.get("permissions", {}).get("deniedCommands", [])
+        assert any("local" in pat for pat in c_denied)
