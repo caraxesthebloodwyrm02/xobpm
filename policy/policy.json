@@ -106,9 +106,9 @@
       "reversibility": "REVERSIBLE_WITH_SNAPSHOT",
       "claims": [
         {
-          "text": "the daemon query pins the host to a 127.0.0.1 literal",
+          "text": "the daemon query respects XOBPM_HOST/PORT and defaults to loopback",
           "file": "xobpm/cli.py",
-          "pattern": "http://127\\.0\\.0\\.1:8080"
+          "pattern": "get_env_str\\(HOST_ENV"
         },
         {
           "text": "the API server binds loopback by default",

@@ -25,12 +25,13 @@ class WorkspaceError(RuntimeError):
 
 def workspace_root() -> Path:
     """Resolve the workspace root, or raise with what was tried."""
-    override = os.environ.get(WORKSPACE_ENV)
-    if override:
-        root = Path(override).expanduser().resolve()
-        if not root.is_dir():
-            raise WorkspaceError(f"{WORKSPACE_ENV}={override} is not a directory")
-        return root
+    for env_name in (WORKSPACE_ENV, "SERIES_WORKSPACE_ROOT"):
+        override = os.environ.get(env_name)
+        if override:
+            root = Path(override).expanduser().resolve()
+            if not root.is_dir():
+                raise WorkspaceError(f"{env_name}={override} is not a directory")
+            return root
 
     here = Path(__file__).resolve()
     for candidate in here.parents:

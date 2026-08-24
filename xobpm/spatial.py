@@ -288,6 +288,12 @@ def scan_parallel(
     if not candidates:
         return ScanGrid(rows=0, cols=cols, cells=[], total_candidates=0)
 
+    # Bound unbounded input — chunk to avoid queuing 1000s of futures at once
+    max_candidates = 2000
+    if len(candidates) > max_candidates:
+        logger.warning("scan_parallel: truncating %d candidates to %d", len(candidates), max_candidates)
+        candidates = candidates[:max_candidates]
+
     effective_workers = workers or min(4, os.cpu_count() or 4)
     scores = np.array([c.raw_score for c in candidates], dtype=np.float64)
     rows_needed = (len(candidates) + cols - 1) // cols
@@ -304,14 +310,20 @@ def scan_parallel(
             fut = pool.submit(_validate_one, cand, r, c, scores, min_confidence)
             futures[fut] = (r, c)
 
-        for fut in as_completed(futures, timeout=timeout_s):
-            try:
-                cell = fut.result(timeout=0.01)
-                grid[cell.row][cell.col] = cell
-                if cell.validated:
-                    validated_count += 1
-            except Exception as exc:  # noqa: BLE001
-                logger.debug("Spatial validation worker error: %s", exc)
+        try:
+            for fut in as_completed(futures, timeout=timeout_s):
+                try:
+                    cell = fut.result(timeout=0.01)
+                    grid[cell.row][cell.col] = cell
+                    if cell.validated:
+                        validated_count += 1
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("Spatial validation worker error: %s", exc)
+        except TimeoutError:
+            # Global budget exceeded — cancel pending futures and continue with validated subset
+            for fut in futures:
+                fut.cancel()
+            logger.debug("scan_parallel: global timeout %.1fms exceeded", timeout_ms)
 
     elapsed_ms = (time.monotonic() - t0) * 1000.0
 

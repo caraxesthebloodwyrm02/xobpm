@@ -220,7 +220,7 @@ def _run_action(
         return _run_argv(action, ambient, timeout=timeout)
 
     if kind == "python":
-        return _run_python(action)
+        return _run_python(action, timeout=timeout)
 
     return ActionResult(
         pedal=pedal,
@@ -287,7 +287,7 @@ def _run_argv(
     )
 
 
-def _run_python(action: dict[str, Any]) -> ActionResult:
+def _run_python(action: dict[str, Any], *, timeout: int = DEFAULT_TIMEOUT) -> ActionResult:
     call = action["call"]
     target: str = call["target"]
     pedal = action["pedal"]
@@ -324,7 +324,16 @@ def _run_python(action: dict[str, Any]) -> ActionResult:
             pedal=pedal, kind="python", status="failed", detail=f"{target} is not callable"
         )
     try:
-        value = func(**call["kwargs"])
+        import concurrent.futures
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as _ex:
+            fut = _ex.submit(func, **call["kwargs"])
+            try:
+                value = fut.result(timeout=timeout)
+            except concurrent.futures.TimeoutError:
+                return ActionResult(
+                    pedal=pedal, kind="python", status="failed", detail=f"timed out after {timeout}s"
+                )
     except Exception as exc:  # noqa: BLE001 - a harvested callable may raise anything
         return ActionResult(
             pedal=pedal, kind="python", status="failed", detail=f"{type(exc).__name__}: {exc}"

@@ -50,13 +50,13 @@ _INBOUND: Final[dict[str, tuple[str, ...]]] = {
 
 
 def workspace_root() -> Path:
-    """Return an explicitly configured Series root, or this package checkout."""
-    configured = os.environ.get("SERIES_WORKSPACE_ROOT")
-    if configured:
-        root = Path(configured).expanduser().resolve()
-        if root.is_dir():
-            return root
-    return Path(__file__).resolve().parents[1]
+    """Return the canonical workspace root (delegates to paths.workspace_root)."""
+    from .paths import workspace_root as _canonical_root
+
+    try:
+        return _canonical_root()
+    except Exception:
+        return Path(__file__).resolve().parents[1]
 
 
 def nodes(root: Path | None = None) -> dict[str, Node]:
@@ -88,7 +88,9 @@ def evaluate_interaction(source: str, target: str, channel: str) -> InteractionV
             "tree_no_cross_imports",
             f"Cross-package Python import between '{source}' and '{target}' is prohibited.",
         )
-    allowed = channel in inbound or any(rule.startswith(f"{source}:") for rule in inbound)
+    # Allow either bare channel or qualified source:channel, but not wildcard prefix
+    qualified = f"{source}:{channel}"
+    allowed = (channel in inbound) or (qualified in inbound)
     if not allowed:
         return InteractionVerdict(
             False,

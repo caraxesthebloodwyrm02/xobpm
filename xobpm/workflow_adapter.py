@@ -27,6 +27,12 @@ def run_pipeline_workflow(
     elif not os.path.isfile(workflow_script_path):
         return {"success": False, "error": f"Workflow script not found at {workflow_script_path}"}
     else:
+        from pathlib import Path as _Path
+
+        from .paths import is_inside_workspace as _is_inside
+
+        if not _is_inside(_Path(workflow_script_path)):
+            return {"success": False, "error": f"Workflow script {workflow_script_path!r} resolves outside the workspace"}
         cmd = [sys.executable, workflow_script_path]
     cmd.extend(["--json", f"--smoothing={smoothing}"])
     if check_interaction:

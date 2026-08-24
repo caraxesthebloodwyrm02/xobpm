@@ -13,6 +13,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import math
+import threading
 import time
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
@@ -245,6 +246,25 @@ class GovernanceLedger:
         self.allow_count: int = 0
         self.deny_count: int = 0
         self.hitl_count: int = 0
+        self._lock = threading.Lock()
+
+    def __getstate__(self) -> dict[str, Any]:
+        state = self.__dict__.copy()
+        state["_lock"] = None
+        return state
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        state["_lock"] = threading.Lock()
+        self.__dict__.update(state)
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> dict[str, Any]:
+        import copy as _copy
+
+        state = _copy.deepcopy({k: v for k, v in self.__dict__.items() if k != "_lock"}, memo)
+        obj = GovernanceLedger.__new__(GovernanceLedger)
+        obj.__dict__.update(state)
+        obj._lock = threading.Lock()
+        return obj  # type: ignore[return-value]
 
     def capture_snapshot(
         self,
@@ -253,18 +273,19 @@ class GovernanceLedger:
         reverse_action: str = "RESTORE_STATE",
     ) -> RollbackToken:
         """Captures an atomic snapshot before mutation, generating a rollback token."""
-        token_id = f"rbk_{hashlib.sha256(f'{component_name}:{time.time()}:{len(self.snapshots)}'.encode()).hexdigest()[:12]}"
-        token = RollbackToken(
-            token_id=token_id,
-            timestamp=time.time(),
-            target_component=component_name,
-            before_state=copy.deepcopy(current_state),
-            reverse_action=reverse_action,
-            applied=True,
-            reverted=False,
-        )
-        self.snapshots[token_id] = token
-        return token
+        with self._lock:
+            token_id = f"rbk_{hashlib.sha256(f'{component_name}:{time.time()}:{len(self.snapshots)}'.encode()).hexdigest()[:12]}"
+            token = RollbackToken(
+                token_id=token_id,
+                timestamp=time.time(),
+                target_component=component_name,
+                before_state=copy.deepcopy(current_state),
+                reverse_action=reverse_action,
+                applied=True,
+                reverted=False,
+            )
+            self.snapshots[token_id] = token
+            return token
 
     def process_and_journal(
         self,
@@ -284,12 +305,9 @@ class GovernanceLedger:
             mutating=mutating,
         )
 
-        if result.verdict == ClassificationVerdict.ALLOW_SAFE:
-            self.allow_count += 1
-        elif result.verdict == ClassificationVerdict.DENY_UNSAFE:
-            self.deny_count += 1
-        elif result.verdict == ClassificationVerdict.HITL_REQUIRED:
-            self.hitl_count += 1
+        if result.verdict == ClassificationVerdict.HITL_REQUIRED:
+            # Create snapshot outside lock to avoid nested acquisition with capture_snapshot
+            token = None
             if current_state is not None:
                 token = self.capture_snapshot(
                     component_name=raw_intent,
@@ -297,47 +315,74 @@ class GovernanceLedger:
                     reverse_action=f"REVERT_{raw_intent.upper()}",
                 )
                 result.rollback_token = token
-            self.pending_hitl_queue[result.call_id] = result
+            with self._lock:
+                self.hitl_count += 1
+                self.call_history.append(result)
+                self.pending_hitl_queue[result.call_id] = result
+            return result
 
-        self.call_history.append(result)
+        with self._lock:
+            if result.verdict == ClassificationVerdict.ALLOW_SAFE:
+                self.allow_count += 1
+            elif result.verdict == ClassificationVerdict.DENY_UNSAFE:
+                self.deny_count += 1
+            self.call_history.append(result)
         return result
 
     def approve_hitl(self, call_id: str) -> GovernedCallResult | None:
         """Operator explicitly approves a pending HITL call."""
-        if call_id in self.pending_hitl_queue:
-            call = self.pending_hitl_queue.pop(call_id)
-            call.reasons.append("Approved by human operator via HITL loop.")
-            return call
+        with self._lock:
+            if call_id in self.pending_hitl_queue:
+                call = self.pending_hitl_queue.pop(call_id)
+                call.reasons.append("Approved by human operator via HITL loop.")
+                self.allow_count += 1
+                return call
         return None
 
     def reject_hitl(self, call_id: str, reason: str = "Rejected by operator") -> GovernedCallResult | None:
         """Operator rejects a pending HITL call."""
-        if call_id in self.pending_hitl_queue:
-            call = self.pending_hitl_queue.pop(call_id)
-            call.reasons.append(f"Rejected via HITL: {reason}")
-            self.deny_count += 1
-            return call
+        with self._lock:
+            if call_id in self.pending_hitl_queue:
+                call = self.pending_hitl_queue.pop(call_id)
+                call.reasons.append(f"Rejected via HITL: {reason}")
+                self.deny_count += 1
+                return call
         return None
 
     def rollback(self, token_id: str) -> dict[str, Any] | None:
         """Executes a state rollback for a given token."""
-        token = self.snapshots.get(token_id)
-        if not token or token.reverted:
-            return None
-        token.reverted = True
-        return copy.deepcopy(token.before_state)
+        with self._lock:
+            token = self.snapshots.get(token_id)
+            if not token or token.reverted:
+                return None
+            token.reverted = True
+            return copy.deepcopy(token.before_state)
 
     def get_metrics(self) -> dict[str, Any]:
         """Returns real-time governance metrics and allow/deny ratios."""
-        total = max(1, self.allow_count + self.deny_count + self.hitl_count)
-        return {
-            "total_calls": len(self.call_history),
-            "allow_count": self.allow_count,
-            "deny_count": self.deny_count,
-            "hitl_count": self.hitl_count,
-            "allow_rate": round(self.allow_count / total, 3),
-            "deny_rate": round(self.deny_count / total, 3),
-            "hitl_rate": round(self.hitl_count / total, 3),
-            "active_snapshots": len([s for s in self.snapshots.values() if not s.reverted]),
-            "pending_hitl_tasks": len(self.pending_hitl_queue),
-        }
+        with self._lock:
+            total = self.allow_count + self.deny_count + self.hitl_count
+            # Avoid max(1, ...) ambiguity — empty ledger reports 0.0 rates explicitly
+            if total == 0:
+                return {
+                    "total_calls": 0,
+                    "allow_count": 0,
+                    "deny_count": 0,
+                    "hitl_count": 0,
+                    "allow_rate": 0.0,
+                    "deny_rate": 0.0,
+                    "hitl_rate": 0.0,
+                    "active_snapshots": 0,
+                    "pending_hitl_tasks": 0,
+                }
+            return {
+                "total_calls": len(self.call_history),
+                "allow_count": self.allow_count,
+                "deny_count": self.deny_count,
+                "hitl_count": self.hitl_count,
+                "allow_rate": round(self.allow_count / total, 3),
+                "deny_rate": round(self.deny_count / total, 3),
+                "hitl_rate": round(self.hitl_count / total, 3),
+                "active_snapshots": len([s for s in self.snapshots.values() if not s.reverted]),
+                "pending_hitl_tasks": len(self.pending_hitl_queue),
+            }
