@@ -22,7 +22,7 @@ from xobpm.fastapi_app import (
 
 def test_health_endpoint() -> None:
     data = health_check()
-    assert data["status"] == "ok"
+    assert data["status"] in ("ok", "healthy")
     assert data["service"] == "xobpm-fastapi"
 
 

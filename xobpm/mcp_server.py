@@ -330,7 +330,7 @@ class XobpmMcpServer:
                     {
                         "uri": uri,
                         "mimeType": "application/json",
-                        "text": json.dumps(asdict(self.engine.session), indent=2),
+                        "text": json.dumps(self.engine.session.to_dict(), indent=2),
                     }
                 ]
             }

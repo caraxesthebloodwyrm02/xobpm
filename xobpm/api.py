@@ -27,10 +27,14 @@ from ._version import __version__
 from .automation import build_automation_rack
 from .board import Board, BoardError
 from .chain import ChainError, expand_chain, parse_chain
+from .datagraph import render_visual_datagraph, synthesize_metrics, transform_context_visualizer
 from .emit import EmitError, emit
+from .governance import PatternClassifier
 from .guardrails import (
     GuardrailViolationError,
+    redact_sensitive_content,
     validate_host,
+    validate_metric_records,
     validate_payload_size,
 )
 from .knob import KnobError
@@ -201,14 +205,10 @@ def _object_body(request: HttpRequest) -> dict[str, Any]:
 
 
 def _chain_param(body: dict[str, Any]) -> str:
-    """Read the required ``chain`` parameter, refusing a non-string cleanly.
-
-    The original guard was ``if not chain_str``, which is falsy-only: an int
-    such as ``123`` passed it and reached ``parse_chain`` -> ``.strip()``.
-    """
-    chain = body.get("chain")
+    """Read the required ``chain`` or ``chain_dsl`` parameter, refusing a non-string cleanly."""
+    chain = body.get("chain") or body.get("chain_dsl")
     if not chain:
-        raise _BadRequest("missing required 'chain' parameter in request body")
+        raise _BadRequest("missing required 'chain' or 'chain_dsl' parameter in request body")
     if not isinstance(chain, str):
         raise _BadRequest(f"'chain' must be a string, got {type(chain).__name__}")
     return chain
@@ -233,6 +233,7 @@ class XobpmApiServer:
 
     def _register_routes(self) -> None:
         self._routes[("GET", "/api/health")] = self.handle_health
+        self._routes[("GET", "/health")] = self.handle_health
         self._routes[("GET", "/api/rack")] = self.handle_get_rack
         self._routes[("GET", "/api/session")] = self.handle_get_session
         self._routes[("GET", "/api/telemetry")] = self.handle_get_telemetry
@@ -245,6 +246,11 @@ class XobpmApiServer:
         self._routes[("POST", "/api/chain/expand")] = self.handle_expand_chain
         self._routes[("POST", "/api/intent/resolve")] = self.handle_resolve_intent
 
+        # Datagraph & Visualizer surface parity routes
+        self._routes[("POST", "/api/datagraph/synthesize")] = self.handle_datagraph_synthesize
+        self._routes[("POST", "/api/datagraph/visualize")] = self.handle_datagraph_visualize
+        self._routes[("POST", "/api/context/visualizer")] = self.handle_context_visualizer
+
         # Governance & Apparat MCP Routes
         self._routes[("GET", "/api/compliance/policy")] = self.handle_compliance_policy
         self._routes[("GET", "/api/compliance/verify")] = self.handle_compliance_verify
@@ -253,6 +259,7 @@ class XobpmApiServer:
             self.handle_compliance_acknowledgement
         )
         self._routes[("GET", "/api/governance/matrix")] = self.handle_governance_matrix
+        self._routes[("POST", "/api/governance/check")] = self.handle_governance_check
         self._routes[("POST", "/api/governance/classify")] = self.handle_governance_classify
         self._routes[("POST", "/api/governance/pipeline")] = self.handle_governance_pipeline
         self._routes[("POST", "/api/governance/hitl")] = self.handle_governance_hitl
@@ -263,6 +270,7 @@ class XobpmApiServer:
         self._routes[("GET", "/api/mcp/tools")] = self.handle_mcp_tools
         self._routes[("POST", "/api/mcp/call")] = self.handle_mcp_call
         self._routes[("GET", "/api/workflow")] = self.handle_get_workflow
+        self._routes[("GET", "/api/workflow/inspect")] = self.handle_get_workflow
         self._routes[("POST", "/api/workflow/run")] = self.handle_run_workflow
 
     # -------------------------------------------------------------------------
@@ -391,7 +399,7 @@ class XobpmApiServer:
                 "frame_count": len(frames),
                 "frames": [f.to_dict() for f in frames],
             })
-        except (ChainError, BoardError) as exc:
+        except (ChainError, BoardError, PedalError, KnobError) as exc:
             return HttpResponse.json({"error": str(exc)}, status=422)
 
     async def handle_emit_chain(self, request: HttpRequest) -> HttpResponse:
@@ -577,19 +585,27 @@ class XobpmApiServer:
         the surface is a window onto the tree, not a snapshot of it.
         """
         from .compliance import PolicyError, load_and_validate
+        from .paths import workspace_root as _ws_root
 
-        root = Path(__file__).resolve().parent.parent
+        try:
+            root = _ws_root()
+        except Exception:
+            root = Path(__file__).resolve().parent.parent
         try:
             return load_and_validate(root)
         except PolicyError as exc:
-            # Surface the real reason. A missing or malformed policy is a
-            # user-facing error with a clean message, not a 500 — and not
-            # something to paper over by retrying against another root.
-            raise _BadRequest(f"policy could not be loaded: {exc}") from exc
+            # Missing/malformed policy is deployment error (500) distinct from bad client input (400)
+            raise PolicyError(f"policy could not be loaded: {exc}") from exc
 
     async def handle_compliance_policy(self, request: HttpRequest) -> HttpResponse:
         """The whole policy document, as loaded and structurally validated."""
-        policy, _ = self._load_policy()
+        try:
+            policy, _ = self._load_policy()
+        except Exception as exc:
+            from .compliance import PolicyError as _PE
+
+            status = 500 if isinstance(exc, _PE) else 500
+            return HttpResponse.json({"error": str(exc)}, status=status)
         return HttpResponse.json(policy.to_dict())
 
     async def handle_compliance_verify(self, request: HttpRequest) -> HttpResponse:
@@ -599,13 +615,27 @@ class XobpmApiServer:
         way every other measurement in this package reports — including
         ``unmeasured`` entries carrying their reason.
         """
-        _, record = self._load_policy()
+        try:
+            _, record = self._load_policy()
+        except Exception as exc:
+            from .compliance import PolicyError as _PE
+
+            status = 500 if isinstance(exc, _PE) else 500
+            return HttpResponse.json({"error": str(exc)}, status=status)
         return HttpResponse.json(record.to_dict())
 
     async def handle_compliance_documents(self, request: HttpRequest) -> HttpResponse:
         """The governance documents, with on-disk presence resolved per entry."""
-        policy, _ = self._load_policy()
-        root = Path(__file__).resolve().parent.parent
+        try:
+            policy, _ = self._load_policy()
+        except Exception as exc:
+            return HttpResponse.json({"error": str(exc)}, status=500)
+        from .paths import workspace_root as _ws2
+
+        try:
+            root = _ws2()
+        except Exception:
+            root = Path(__file__).resolve().parent.parent
         docs = []
         for doc in policy.documents:
             entry = doc.to_dict()
@@ -625,7 +655,10 @@ class XobpmApiServer:
         ``satisfied`` is false until an operator records their acknowledgement
         out of band. Nothing reachable from this server can change it.
         """
-        policy, _ = self._load_policy()
+        try:
+            policy, _ = self._load_policy()
+        except Exception as exc:
+            return HttpResponse.json({"error": str(exc)}, status=500)
         ack = policy.acknowledgement.to_dict()
         ack["grantable_here"] = False
         ack["how_to_satisfy"] = (
@@ -813,8 +846,21 @@ class XobpmApiServer:
                     k, v = decoded.split(":", 1)
                     headers[k.strip().lower()] = v.strip()
 
-            # Read body
-            content_length = int(headers.get("content-length", 0))
+            # Read body — guard malformed Content-Length as 400, not silent drop
+            try:
+                content_length = int(headers.get("content-length", 0))
+            except (ValueError, TypeError):
+                response = HttpResponse.json({"error": "invalid Content-Length header"}, status=400)
+                res_lines = [f"HTTP/1.1 {response.status} Bad Request"]
+                if response.headers:
+                    for hk, hv in response.headers.items():
+                        res_lines.append(f"{hk}: {hv}")
+                res_lines.append("\r\n")
+                writer.write("\r\n".join(res_lines).encode("utf-8"))
+                if response.body:
+                    writer.write(response.body)
+                await writer.drain()
+                return
 
             # Apply API safeguards (host validation & payload size boundary)
             host_header = headers.get("host", "127.0.0.1")
@@ -858,6 +904,10 @@ class XobpmApiServer:
                     req = HttpRequest(method=method, path=path, query=query, headers=headers, body=body)
                     try:
                         response = await handler(req)
+                    except (BoardError, ChainError, KnobError, PedalError, EmitError, PatchError, PlacementError) as exc:
+                        response = HttpResponse.json({"error": str(exc), "type": exc.__class__.__name__}, status=422)
+                    except GuardrailViolationError as exc:
+                        response = HttpResponse.json(exc.to_dict(), status=exc.status_code)
                     except Exception as exc:
                         logger.exception("Error handling %s %s", method, path)
                         response = HttpResponse.json({"error": f"internal server error: {exc}"}, status=500)
@@ -866,10 +916,16 @@ class XobpmApiServer:
                 else:
                     response = HttpResponse.json({"error": f"route not found: {method} {path}"}, status=404)
 
-            # Live access log to console
+            # Live access log with request-id correlation
             t_elapsed_ms = (time.time() - t_start) * 1000.0
+            req_id = headers.get("x-request-id") or headers.get("x-correlation-id") or f"{int(t_start*1000)%100000:05d}"
             icon = "✓" if response.status < 400 else "✕"
-            print(f"[{time.strftime('%H:%M:%S')}] {icon} {method} {path} → {response.status} ({t_elapsed_ms:.2f}ms)", file=sys.stderr, flush=True)
+            print(f"[{time.strftime('%H:%M:%S')}] {icon} {method} {path} → {response.status} ({t_elapsed_ms:.2f}ms) id={req_id}", file=sys.stderr, flush=True)
+            # Echo request id back for correlation
+            if response.headers is not None:
+                response.headers["X-Request-Id"] = req_id
+            else:
+                response.headers = {"X-Request-Id": req_id}
 
             # Write response
             status_text = {
@@ -932,6 +988,72 @@ class XobpmApiServer:
         )
         return HttpResponse.json(report)
 
+    async def handle_datagraph_synthesize(self, request: HttpRequest) -> HttpResponse:
+        """Synthesizes flat metrics into tabular frames and derived statistics."""
+        try:
+            body = _object_body(request)
+            records = body.get("records", [])
+        except _BadRequest as exc:
+            return HttpResponse.json({"error": str(exc)}, status=400)
+        validate_metric_records(records)
+        metric_keys = body.get("metric_keys")
+        index_col = body.get("index_col")
+        synthesized = synthesize_metrics(records, metric_keys=metric_keys, index_col=index_col)
+        result = {
+            "total_records": synthesized.total_records,
+            "dimensions": synthesized.dimensions,
+            "health_index": synthesized.health_index,
+            "summary_stats": synthesized.summary_stats,
+            "correlation_matrix": synthesized.correlation_matrix,
+        }
+        return HttpResponse.json(redact_sensitive_content(result))
+
+    async def handle_datagraph_visualize(self, request: HttpRequest) -> HttpResponse:
+        """Transforms flat metrics into visual datagraph structures."""
+        try:
+            body = _object_body(request)
+            records = body.get("records", [])
+        except _BadRequest as exc:
+            return HttpResponse.json({"error": str(exc)}, status=400)
+        validate_metric_records(records)
+        title = str(body.get("title", "xobpm Context Visualizer"))
+        style_dark = bool(body.get("style_dark", True))
+        synthesized = synthesize_metrics(records)
+        datagraph = render_visual_datagraph(synthesized, title=title, style_dark=style_dark)
+        return HttpResponse.json({
+            "data_uri": datagraph.to_data_uri(),
+            "image_format": datagraph.image_format,
+            "metadata": datagraph.metadata,
+            "structural_components": datagraph.structural_components,
+        })
+
+    async def handle_context_visualizer(self, request: HttpRequest) -> HttpResponse:
+        """Tailored context visualizer combining data synthesis and structural rendering."""
+        try:
+            body = _object_body(request)
+            records = body.get("records", [])
+        except _BadRequest as exc:
+            return HttpResponse.json({"error": str(exc)}, status=400)
+        validate_metric_records(records)
+        title = str(body.get("title", "xobpm Context Visualizer"))
+        raw = transform_context_visualizer(records, context_label=title)
+        return HttpResponse.json(redact_sensitive_content(raw))
+
+    async def handle_governance_check(self, request: HttpRequest) -> HttpResponse:
+        """Evaluates an action against safety and governance classification rules."""
+        try:
+            body = _object_body(request)
+            name = str(body.get("name", ""))
+        except _BadRequest as exc:
+            return HttpResponse.json({"error": str(exc)}, status=400)
+        if not name:
+            return HttpResponse.json({"error": "name parameter required"}, status=400)
+        source_id = str(body.get("source_id", "operator://console"))
+        mutating = bool(body.get("mutating", False))
+        classifier = PatternClassifier()
+        result = classifier.classify(raw_intent=name, parameters={}, source_id=source_id, mutating=mutating)
+        return HttpResponse.json(result.to_dict())
+
     async def start(self, host: str = "127.0.0.1", port: int = 8080) -> asyncio.Server:
         """Starts the async/await HTTP server bound strictly to localhost."""
         validate_host(host)
@@ -947,6 +1069,9 @@ class XobpmApiServer:
 
 def run_api_server(host: str = "127.0.0.1", port: int = 8080) -> None:
     """Synchronous entrypoint to run the async API server."""
+    # Configure structured logging for library loggers (timeout_gate, spatial, etc.)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
+
     async def _main():
         app = XobpmApiServer()
         server = await app.start(host=host, port=port)

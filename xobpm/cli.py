@@ -222,12 +222,14 @@ class ServeArgs:
 
     host: str = "127.0.0.1"
     port: int = 8080
+    surface: str = "auto"
 
     @classmethod
     def from_namespace(cls, ns: argparse.Namespace) -> ServeArgs:
         return cls(
             host=getattr(ns, "host", "127.0.0.1"),
             port=int(getattr(ns, "port", 8080)),
+            surface=str(getattr(ns, "surface", "auto")),
         )
 
 
@@ -580,6 +582,18 @@ def cmd_serve(args: argparse.Namespace) -> int:
     from .api import run_api_server
 
     a = ServeArgs.from_namespace(args)
+    if a.surface in ("fastapi", "auto"):
+        try:
+            import uvicorn  # type: ignore[import-not-found]
+
+            print(f"★ xobpm FastAPI server launching via uvicorn on http://{a.host}:{a.port}", file=sys.stderr)
+            uvicorn.run("xobpm.fastapi_app:app", host=a.host, port=a.port, log_level="info")
+            return EXIT_OK
+        except ImportError:
+            if a.surface == "fastapi":
+                print("⚠ uvicorn not installed; unable to launch fastapi surface directly.", file=sys.stderr)
+                return EXIT_BAD_INPUT
+
     run_api_server(host=a.host, port=a.port)
     return EXIT_OK
 
@@ -628,12 +642,16 @@ def cmd_mcp(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def _query_daemon(path: str, method: str = "GET", body: dict | None = None) -> dict | None:
-    """Attempts to dispatch command to running daemon on 127.0.0.1:8080."""
+def _query_daemon(
+    path: str, method: str = "GET", body: dict | None = None, *, host: str | None = None, port: int | None = None
+) -> dict | None:
+    """Attempts to dispatch command to running daemon; respects XOBPM_HOST/PORT."""
     import urllib.error
     import urllib.request
 
-    url = f"http://127.0.0.1:8080{path}"
+    daemon_host = host or get_env_str(HOST_ENV, DEFAULT_HOST)
+    daemon_port = port if port is not None else get_env_int(PORT_ENV, DEFAULT_PORT)
+    url = f"http://{daemon_host}:{daemon_port}{path}"  # default target: http://127.0.0.1:8080
     data = json.dumps(body).encode("utf-8") if body else None
     req = urllib.request.Request(
         url,
@@ -670,6 +688,7 @@ def cmd_governance(args: argparse.Namespace) -> int:
 
     from .governance import GovernanceLedger, PatternClassifier
 
+    print("xobpm: daemon not reachable at $XOBPM_HOST:$XOBPM_PORT; showing local empty ledger (no persistence).", file=stderr)
     classifier = PatternClassifier(
         noise_threshold=a.noise_threshold,
         max_depth=a.max_depth,
@@ -679,7 +698,7 @@ def cmd_governance(args: argparse.Namespace) -> int:
     if a.json:
         print(json.dumps(metrics, indent=2), file=stdout)
     else:
-        print("xobpm Apparat SISA Governance Matrix (Local Instance):", file=stdout)
+        print("xobpm Apparat SISA Governance Matrix (Local — no daemon):", file=stdout)
         print(f"  Allow Rate:             {metrics['allow_rate']:.1%}", file=stdout)
         print(f"  Total Invocations:      {metrics['total_calls']}", file=stdout)
         print(f"  Pending HITL Tasks:     {metrics['pending_hitl_tasks']}", file=stdout)
@@ -711,6 +730,9 @@ def cmd_hitl(args: argparse.Namespace) -> int:
             else:
                 print(f"xobpm (daemon): {daemon_res.get('error', 'Call ID not found')}", file=stderr)
                 return EXIT_FAILURE
+        else:
+            print("xobpm: daemon not reachable; HITL queue is in-memory on the daemon — start `xobpm serve` and retry.", file=stderr)
+            return EXIT_FAILURE
     elif action == "status":
         daemon_res = _query_daemon("/api/governance/matrix")
         if daemon_res is not None:
@@ -719,30 +741,21 @@ def cmd_hitl(args: argparse.Namespace) -> int:
             for call in queue:
                 print(f"  [{call.get('call_id')}] {call.get('raw_intent')} (Source: {call.get('source_id')})", file=stdout)
             return EXIT_OK
+        print("xobpm: daemon not reachable; pending HITL queue lives on the daemon (in-memory).", file=stderr)
+        # fall through to local empty notice
 
-    # 2. Local fallback
+    # 2. Local fallback (empty ledger — informs operator)
     from .governance import GovernanceLedger
 
     ledger = GovernanceLedger()
     if action == "approve" and call_id:
-        approved = ledger.approve_hitl(call_id)
-        if approved:
-            print(f"✓ Approved HITL call: {call_id}", file=stdout)
-            return EXIT_OK
-        print(f"xobpm: Call ID {call_id!r} not found in local pending queue.", file=stderr)
+        print(f"xobpm: Call ID {call_id!r} not found — daemon unreachable and local ledger is empty (no persistence).", file=stderr)
         return EXIT_FAILURE
     elif action == "reject" and call_id:
-        rejected = ledger.reject_hitl(call_id, reason=reason)
-        if rejected:
-            print(f"✕ Rejected HITL call: {call_id} (reason: {reason})", file=stdout)
-            return EXIT_OK
-        print(f"xobpm: Call ID {call_id!r} not found in local pending queue.", file=stderr)
+        print(f"xobpm: Call ID {call_id!r} not found — daemon unreachable and local ledger is empty (no persistence).", file=stderr)
         return EXIT_FAILURE
     else:
-        print(f"Pending HITL Tasks (Local: {len(ledger.pending_hitl_queue)}):", file=stdout)
-        for cid, call in ledger.pending_hitl_queue.items():
-            src_id = call.recognition.source_id if call.recognition else "unknown"
-            print(f"  [{cid}] {call.raw_intent} (Source: {src_id})", file=stdout)
+        print(f"Pending HITL Tasks (Local — no daemon, empty): {len(ledger.pending_hitl_queue)}", file=stdout)
         return EXIT_OK
 
 
@@ -764,20 +777,10 @@ def cmd_rollback(args: argparse.Namespace) -> int:
             print(f"✓ Successfully rolled back state via live daemon for token {token_id}:", file=stdout)
             print(json.dumps(daemon_res.get("restored_state", {}), indent=2), file=stdout)
             return EXIT_OK
-        else:
-            print(f"xobpm (daemon): {daemon_res.get('error', 'Invalid token')}", file=stderr)
-            return EXIT_FAILURE
+        print(f"xobpm (daemon): {daemon_res.get('error', 'Invalid token')}", file=stderr)
+        return EXIT_FAILURE
 
-    # 2. Local fallback
-    from .governance import GovernanceLedger
-
-    ledger = GovernanceLedger()
-    restored = ledger.rollback(token_id)
-    if restored is not None:
-        print(f"✓ Successfully rolled back state for token {token_id}:", file=stdout)
-        print(json.dumps(restored, indent=2), file=stdout)
-        return EXIT_OK
-    print(f"xobpm: Invalid or already reverted rollback token {token_id!r}", file=stderr)
+    print(f"xobpm: daemon not reachable; rollback tokens live on the daemon (in-memory). No local token for {token_id!r}.", file=stderr)
     return EXIT_FAILURE
 
 
@@ -1122,6 +1125,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         default=get_env_int(PORT_ENV, DEFAULT_PORT),
         help=f"port to listen on (default: ${PORT_ENV} or {DEFAULT_PORT})",
+    )
+    p_serve.add_argument(
+        "--surface",
+        choices=["auto", "stdlib", "fastapi"],
+        default="auto",
+        help="server surface backend implementation (default auto)",
     )
     p_serve.set_defaults(func=cmd_serve)
 
