@@ -161,7 +161,7 @@ def validate_command_safety(command_str: str, config: ApiGuardrailConfig | None 
 
     # 1. Reject unapproved .local exports / .env.local references
     if not cfg.allow_local_exports:
-        if re.search(r"(\.env\.local|\.local/|export\s+.*\.local|source\s+.*\.local|\.\s+.*\.local)", command_str, re.IGNORECASE):
+        if re.search(r"(\.env\.local|\.local/(?:env|secrets|config|export)|export\s+.*\.local|source\s+.*\.local|\.\s+.*\.local)", command_str, re.IGNORECASE):
             raise GuardrailViolationError(
                 "Unapproved .local export or .env.local reference in command execution is prohibited.",
                 status_code=422,
@@ -170,7 +170,7 @@ def validate_command_safety(command_str: str, config: ApiGuardrailConfig | None 
 
     # 2. Reject unapproved inline variable assignment prefixing (e.g., VAR=val command)
     if not cfg.allow_variable_prefixing:
-        if re.search(r"(?:^|[\;&|]\s*)[A-Za-z_][A-Za-z0-9_]*=\S+\s+", command_str):
+        if re.search(r"(?:^|&&|;|\|)\s*(?!export\b)(?!unset\b)[A-Za-z_][A-Za-z0-9_]*=\S+\s+\S+", command_str):
             raise GuardrailViolationError(
                 "Unapproved inline variable assignment prefixing without explicit permission is prohibited.",
                 status_code=422,

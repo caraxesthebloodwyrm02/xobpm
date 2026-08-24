@@ -75,6 +75,7 @@ diverge, re-measure and update both.
 ^(.* && )?.*uv run python -m pytest.*
 ^(.* && )?.*uv run ruff check.*
 ^(.* && )?.*uv run python -m mypy.*
+^(.* && )?.*uv run python scripts/.*
 ^(.* && )?.*uv run xobpm (describe|frames|emit|scan|serve|resolve|mcp|workflow|governance|hitl|rollback|pipewire).*
 ^git (status|diff|log).*
 ^git commit -m .*

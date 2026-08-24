@@ -79,6 +79,7 @@
         "^(.* && )?.*uv run python -m pytest.*",
         "^(.* && )?.*uv run ruff check.*",
         "^(.* && )?.*uv run python -m mypy.*",
+        "^(.* && )?.*uv run python scripts/.*",
         "^(.* && )?.*uv run xobpm (describe|frames|emit|scan|serve|resolve|mcp|workflow|governance|hitl|rollback|pipewire).*",
         "^git (status|diff|log).*",
         "^git commit -m .*",
@@ -98,13 +99,12 @@
         "^chown ",
         "^rm -rf /",
         "^curl .* \\| bash",
-        "^.*\\.env\\.local.*",
-        "^.*\\.local/.*",
-        "^export .*\\.local.*",
-        "^source .*\\.local.*",
-        "^[A-Za-z_][A-Za-z0-9_]*=.*",
-        "^.*[>><<&|].*",
-        "^.*[\\*\\?].*"
+        "(^|\\s)\\.env\\.local.*",
+        "(^|\\s)\\.local/(env|secrets|config|export).*",
+        "^export\\s+.*(env\\.local|local/env|local/secrets|local/config).*",
+        "^source\\s+.*(env\\.local|local/env|local/secrets|local/config).*",
+        "(?:^|&&\\s*|;\\s*)(?!export\\b)(?!unset\\b)[A-Za-z_][A-Za-z0-9_]*=\\S+\\s+[a-zA-Z]",
+        "^.*(>>|>|<|<<|&>|1>|2>).*"
       ],
       "guardrails": {
         "allowLocalExports": false,
