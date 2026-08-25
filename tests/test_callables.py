@@ -217,7 +217,12 @@ def test_executable_report_separates_runnable_from_deferred():
     assert report["ok"]["executable"] is True
     assert "reason" not in report["ok"]
     assert report["nope"]["executable"] is False
-    assert "no explicit read-only verdict" in report["nope"]["reason"]
+    # The reason no longer distinguishes "declared mutating" from
+    # "mutates by default" — the binding is the only authority, and
+    # a Python binding that didn't get mutates=False reports mutating.
+    # The audit (Bypass A) closed the path that used to make that
+    # distinction reachable from a loaded rack.
+    assert "mutating" in report["nope"]["reason"]
 
 
 def test_executable_report_is_sorted_and_carries_knob_names():

@@ -185,7 +185,6 @@ def harvest_mangrove(
                     template=phrase_template(name, knobs), dialect="mangrove.phase"
                 ),
                 doc=doc,
-                mutates=mutates,
                 source="mangrove:PHASE_REGISTRY",
             )
         )

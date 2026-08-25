@@ -39,10 +39,14 @@ from xobpm.pedal import Pedal, Rack
 
 
 def _make_rack() -> Rack:
-    """A rack with one well-typed read-only pedal and one explicitly mutating pedal.
+    """A rack with two unbound pedals for governance tests.
 
-    The mutating pedal's `mutates=True` lets the governance tests assert the
-    gate is wired without depending on the canonical automation rack.
+    Both pedals are unbound (``binding=None``) and so both fail closed
+    to mutating under the new model — ``Pedal.effective_mutates`` is
+    ``True`` for any pedal without a binding. The governance tests
+    exercise the gate by addressing these by name; the verdict is the
+    same in either direction (unbound or mutating), so the rack shape
+    still works for what it exercises.
     """
 
     spatial = Pedal(
@@ -52,7 +56,6 @@ def _make_rack() -> Rack:
             Knob(name="amount", kind="float", lo=0.0, hi=1.0, default=0.5, unit="ratio"),
         ),
         doc="Two-knob spatial pedal",
-        mutates=False,
     )
     apply = Pedal(
         name="apply",
@@ -61,7 +64,6 @@ def _make_rack() -> Rack:
             Knob(name="intensity", kind="int", lo=0, hi=10, default=1),
         ),
         doc="Two-knob mutating pedal",
-        mutates=True,
     )
     return _build(spatial, apply)
 

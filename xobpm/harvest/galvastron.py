@@ -154,7 +154,6 @@ def pedals_from_configuration(payload: dict[str, Any]) -> Pedal | None:
         knobs=tuple(knobs),
         binding=EnvBinding(keys=keys),
         doc="Environment knobs published by galvastron control-json",
-        mutates=False,
         source="galvastron:control-json",
     )
 
@@ -227,7 +226,6 @@ def _command_pedal(
             mutates=mutation,
         ),
         doc=f"{surface} {name} [{command.get('access', '?')}, output={command.get('output', '?')}]",
-        mutates=mutation,
         source="galvastron:control-json",
     )
 

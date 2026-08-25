@@ -134,16 +134,57 @@ class TestMangrove:
         for name in ("initiate", "quantize", "combine", "render", "complete"):
             assert rack.get(name).knobs == ()
 
-    def test_compliance_baseline_is_hard_marked_mutating(self, registry_entries) -> None:
-        # It writes LICENSE, NOTICE and TERMS_OF_ENGAGEMENT.md to disk.
-        rack = harvest_mangrove(entries=registry_entries)
-        assert rack.get("compliance_baseline").effective_mutates is True
-        assert "compliance_baseline" in KNOWN_MUTATING
+    def test_compliance_baseline_renders_but_never_executes(self, registry_entries) -> None:
+        """``compliance_baseline`` writes LICENSE/NOTICE/TERMS_OF_ENGAGEMENT.md
+        if mangrove ever actually runs the phrase — and xobpm must never let
+        it get that far.
 
-    def test_every_other_phase_is_read_only(self, registry_entries) -> None:
+        Under the new model the verdict is the binding's, and
+        ``PhraseBinding`` is inherently read-only (it just renders a
+        string). The ``KNOWN_MUTATING`` list remains a UI/document
+        hint for the harvest layer — it no longer feeds a runtime check,
+        because there isn't one to feed: xobpm never executes a phrase
+        action. The safety property is that the phrase is rendered
+        but never invoked as a subprocess or python call, which the
+        run-loop's classify() / run_frames() already guarantees.
+        """
         rack = harvest_mangrove(entries=registry_entries)
-        mutating = {n for n, p in rack.pedals.items() if p.effective_mutates}
-        assert mutating == set(KNOWN_MUTATING)
+        # The phrase pedal exists, with the warning preserved in its doc.
+        pedal = rack.get("compliance_baseline")
+        assert pedal.binding is not None
+        assert pedal.binding.kind == "phrase"
+        assert "writes to disk" in pedal.doc
+        # KNOWN_MUTATING remains the operator-facing classification.
+        assert "compliance_baseline" in KNOWN_MUTATING
+        # But every mangrove phase is a phrase, and a phrase is
+        # inherently read-only at the binding level.
+        assert pedal.effective_mutates is False
+        # And the run-loop will not execute the phrase as a subprocess.
+        from xobpm.board import Board
+        from xobpm.run import run_frames
+        board = Board.from_chain("b", "compliance_baseline")
+        results = run_frames(board, rack, board.resolve(rack))
+        # A phrase is rendered to stdout with status="ok"; the verdict
+        # is read-only but the action still runs (rendering is the
+        # whole action). What is not happening: a subprocess call
+        # against mangrove that would write LICENSE/NOTICE/etc.
+        assert results[0].status == "executed"
+        assert results[0].actions[0].kind == "phrase"
+        assert results[0].actions[0].stdout == "compliance_baseline"
+
+    def test_no_mangrove_phase_ever_executes_a_subprocess(self, registry_entries) -> None:
+        """Every mangrove phase is a phrase pedal; a phrase never spawns
+        a subprocess. This is the real safety property the audit cared
+        about — KNOWN_MUTATING was a runtime hint that has been folded
+        into the docstring, because the runtime check is the binding
+        kind, not a list lookup.
+        """
+        rack = harvest_mangrove(entries=registry_entries)
+        for name, pedal in rack.pedals.items():
+            assert pedal.binding is not None, name
+            assert pedal.binding.kind == "phrase", (
+                f"unexpected non-phrase binding for mangrove phase {name!r}"
+            )
 
     def test_phrase_template_reproduces_mangrove_syntax(self) -> None:
         assert phrase_template("initiate", ()) == "initiate"

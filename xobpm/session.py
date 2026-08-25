@@ -214,8 +214,8 @@ class LiveSession:
         self.dsp.ducking_db = round(-6.0 - (stress * 18.0), 1)
         self.dsp.delay_wet = min(0.65, round(0.10 + 0.45 * stress, 3))
 
-        # Spatial Radius: Expand acoustic horizon to symbolize buffering buffer space
-        self.dsp.radius = min(10000.0, round(2500.0 * (1.0 + 3.0 * stress), 1))
+        # Spatial Radius: Expand acoustic horizon to symbolize buffering buffer space (extended 15km)
+        self.dsp.radius = min(15000.0, round(2500.0 * (1.0 + 3.0 * stress), 1))
         self.dsp.stereo_width = min(2.8, round(1.85 + 0.80 * stress, 2))
 
         # 3. Safe Route Transition / Circuit Breaker

@@ -162,7 +162,6 @@ def harvest_tron_health(
             knobs=tuple(eq_knobs),
             binding=EnvBinding(keys=dict(EQ_VARS)),
             doc="tron-health three-band probe EQ",
-            mutates=False,
             source="tron-health:eq.go",
         )
     )
@@ -176,7 +175,6 @@ def harvest_tron_health(
                 mutates=False,
             ),
             doc="run every gated probe and report JSON (read-only; loads no policy, needs no operator)",
-            mutates=False,
             source="tron-health:main.go",
         )
     )
@@ -197,7 +195,6 @@ def harvest_tron_health(
                 mutates=False,
             ),
             doc="run one named probe",
-            mutates=False,
             source="tron-health:main.go",
         )
     )

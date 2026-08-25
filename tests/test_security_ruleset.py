@@ -92,7 +92,6 @@ def test_argv_outside_workspace_refused_by_runner() -> None:
         Pedal(
             name="escape",
             binding=ArgvBinding(argv=("/bin/echo", "hello"), mutates=False),
-            mutates=False,
         )
     )
     board = Board.from_chain("b", "escape")
@@ -146,7 +145,15 @@ def test_no_shell_true_in_cli() -> None:
 
 
 def test_json_patch_never_applied() -> None:
-    """JsonBinding actions must always resolve to status='skipped'."""
+    """JsonBinding actions must never run.
+
+    Under the new model, a JsonBinding pedal is treated as mutating
+    (because applying a config patch *is* a write), and so the frame
+    defers as a unit with ``actions == []``. The point of the assertion
+    is "never executed" — and "the frame never executed" is a stronger
+    guarantee than "the action was skipped" (which would have implied
+    the frame ran and the action was a no-op).
+    """
     from xobpm.binding import JsonBinding
     from xobpm.board import Board
     from xobpm.knob import Knob
@@ -159,14 +166,12 @@ def test_json_patch_never_applied() -> None:
             name="patch",
             knobs=(Knob(name="v", kind="int", default=1),),
             binding=JsonBinding(path="x.json", pointers={"v": "/a"}),
-            mutates=False,  # forced read-only; still must not apply
         )
     )
     board = Board.from_chain("b", "patch:v=2")
     results = run_frames(board, r, board.resolve(r))
-    action = results[0].actions[0]
-    assert action.status == "skipped"
-    assert "never executed" in action.detail
+    assert results[0].status == "deferred"
+    assert results[0].actions == []
 
 
 # ---------------------------------------------------------------------------

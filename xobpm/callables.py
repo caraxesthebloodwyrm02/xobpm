@@ -121,7 +121,6 @@ def fx_pedal(
         knobs=tuple(knobs),
         binding=binding,
         doc=doc,
-        mutates=mutates,
         source=FX_SOURCE,
     )
 
@@ -144,11 +143,7 @@ def executable_report(rack: Rack) -> list[dict[str, Any]]:
         elif pedal.binding.kind == "json":
             executable, reason = False, "json bindings are emitted, never applied"
         elif pedal.effective_mutates:
-            reason = (
-                "declared mutating"
-                if pedal.mutates is True
-                else "mutates by default — no explicit read-only verdict"
-            )
+            reason = "binding reports mutating"
             executable = False
         else:
             executable, reason = True, ""

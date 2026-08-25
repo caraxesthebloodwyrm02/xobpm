@@ -2,7 +2,16 @@
 
 The workspace root is found by walking up from this file for a directory that
 holds both ``CLAUDE.md`` and ``code/project/repo`` — the two markers that
-identify this tree. ``XOBPM_WORKSPACE`` overrides the search.
+identify this tree. A fallback branch accepts a directory that holds
+``pyproject.toml`` or ``CLAUDE.md`` alone, for standalone clones.
+
+Note:
+    The ``XOBPM_WORKSPACE`` (and ``SERIES_WORKSPACE_ROOT``) env-override
+    branches were removed in 2026-08-25 to close the Bypass B finding in
+    ``docs/consent-hierarchy-audit-2026-08-25.md``. The env var was a
+    primitive: setting it to a filesystem root made
+    ``is_inside_workspace()`` return ``True`` for every path on the host.
+    The walk-up is now the only resolver.
 
 Nothing here asserts a path exists. Callers check, because the canonical volume
 this workspace projects from is removable and its state changes between sessions.
@@ -10,11 +19,10 @@ this workspace projects from is removable and its state changes between sessions
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Final
 
-from .env import WORKSPACE_ENV, clean_subprocess_env
+from .env import clean_subprocess_env
 
 _MARKERS: Final[tuple[str, ...]] = ("CLAUDE.md", "code/project/repo")
 
@@ -24,15 +32,13 @@ class WorkspaceError(RuntimeError):
 
 
 def workspace_root() -> Path:
-    """Resolve the workspace root, or raise with what was tried."""
-    for env_name in (WORKSPACE_ENV, "SERIES_WORKSPACE_ROOT"):
-        override = os.environ.get(env_name)
-        if override:
-            root = Path(override).expanduser().resolve()
-            if not root.is_dir():
-                raise WorkspaceError(f"{env_name}={override} is not a directory")
-            return root
+    """Resolve the workspace root, or raise with what was tried.
 
+    The env-override branch (XOBPM_WORKSPACE, SERIES_WORKSPACE_ROOT) was
+    removed; see the module docstring. To harvest against a sibling
+    package, the package must be checked out at
+    ``code/project/repo/<name>`` under a root holding the markers.
+    """
     here = Path(__file__).resolve()
     for candidate in here.parents:
         if all((candidate / marker).exists() for marker in _MARKERS):
@@ -45,7 +51,8 @@ def workspace_root() -> Path:
 
     raise WorkspaceError(
         f"could not locate the workspace root above {here} "
-        f"(looked for {' and '.join(_MARKERS)}); set {WORKSPACE_ENV} to point at it"
+        f"(looked for {' and '.join(_MARKERS)} or for a parent holding "
+        f"pyproject.toml or CLAUDE.md)"
     )
 
 

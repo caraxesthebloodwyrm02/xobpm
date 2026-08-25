@@ -52,7 +52,7 @@ from .env import (
 from .harvest import ADAPTERS, HarvestError
 from .knob import KnobError
 from .patch import PatchError, Rig, load_rack, load_rig, save_rack
-from .paths import WorkspaceError, is_inside_workspace, subprocess_env, workspace_root
+from .paths import WorkspaceError, subprocess_env, workspace_root
 from .pedal import PedalError, Rack
 from .resolver import IntentResolver, ResolverError
 from .run import DEFAULT_TIMEOUT, run_frames
@@ -435,6 +435,23 @@ def _boards(source: SourceArgs) -> list[Board]:
     raise PatchError("nothing to resolve: pass --chain or --rig")
 
 
+@dataclass(frozen=True)
+class ResolveContext:
+    """One rack plus the boards a resolving verb will expand against it.
+
+    Single load site for ``frames`` / ``emit`` / ``run`` so rack resolution and
+    board selection cannot drift between verbs. The workspace jail and the
+    execute/defer gate stay in :mod:`xobpm.run` — this carries no authority.
+    """
+
+    rack: Rack
+    boards: list[Board]
+
+
+def load_resolve_context(args: argparse.Namespace, source: SourceArgs) -> ResolveContext:
+    return ResolveContext(rack=_load_rack(args), boards=_boards(source))
+
+
 def cmd_scan(args: argparse.Namespace) -> int:
     a = ScanArgs.from_namespace(args)
     catalogs = a.catalogs or sorted(ADAPTERS)
@@ -500,15 +517,18 @@ def cmd_describe(args: argparse.Namespace) -> int:
 
 def cmd_frames(args: argparse.Namespace) -> int:
     a = FramesArgs.from_namespace(args)
-    rack = _load_rack(args)
-    for board in _boards(a.source):
-        frames = board.resolve(rack)
-        mutating = board.mutating(rack)
-        note = (
-            f" [{len(mutating)} mutating pedal(s): {', '.join(p.name for p in mutating)}]"
-            if mutating
-            else " [read-only]"
-        )
+    ctx = load_resolve_context(args, a.source)
+    for board in ctx.boards:
+        frames = board.resolve(ctx.rack)
+        blocked = board.mutating(ctx.rack)
+        mutating = [p for p in blocked if p.binding is not None]
+        unbound = [p for p in blocked if p.binding is None]
+        parts = []
+        if mutating:
+            parts.append(f"{len(mutating)} mutating pedal(s): {', '.join(p.name for p in mutating)}")
+        if unbound:
+            parts.append(f"{len(unbound)} unbound pedal(s): {', '.join(p.name for p in unbound)}")
+        note = f" [{'; '.join(parts)}]" if parts else " [read-only]"
         print(f"{board.name}: {len(frames)} frame(s){note}", file=stdout)
         if a.verbose:
             for frame in frames:
@@ -518,11 +538,11 @@ def cmd_frames(args: argparse.Namespace) -> int:
 
 def cmd_emit(args: argparse.Namespace) -> int:
     a = EmitArgs.from_namespace(args)
-    rack = _load_rack(args)
+    ctx = load_resolve_context(args, a.source)
     chunks: list[str] = []
-    for board in _boards(a.source):
-        frames = board.resolve(rack)
-        chunks.append(emit(a.target, board, rack, frames))
+    for board in ctx.boards:
+        frames = board.resolve(ctx.rack)
+        chunks.append(emit(a.target, board, ctx.rack, frames))
     payload = "".join(chunks)
     if a.out:
         Path(a.out).write_text(payload, encoding="utf-8")
@@ -534,13 +554,13 @@ def cmd_emit(args: argparse.Namespace) -> int:
 
 def cmd_run(args: argparse.Namespace) -> int:
     a = RunArgs.from_namespace(args)
-    rack = _load_rack(args)
+    ctx = load_resolve_context(args, a.source)
     executed = 0
     deferred = 0
     failed = 0
-    for board in _boards(a.source):
-        frames = board.resolve(rack)
-        for result in run_frames(board, rack, frames, timeout=a.timeout):
+    for board in ctx.boards:
+        frames = board.resolve(ctx.rack)
+        for result in run_frames(board, ctx.rack, frames, timeout=a.timeout):
             if a.json:
                 print(json.dumps(result.to_dict(), sort_keys=True), file=stdout)
             else:
@@ -942,31 +962,56 @@ def cmd_fall(args: argparse.Namespace) -> int:
     a = FallArgs.from_namespace(args)
     steps: list[dict[str, Any]] = []
 
-    # Step 1: Structured checks & verification
+    # Step 1: Structured checks & verification.
+    #
+    # A wind-down report that cannot go red is not a verification instrument,
+    # so every probe's real outcome drives `status` and the exit code.
     tests_detail = "Tests & linter skipped (--skip-tests)"
+    quality_status = "skipped"
     if not a.skip_tests:
-        try:
-            completed = subprocess.run(  # noqa: S603 - argv is a list; shell is never used
-                ["uv", "run", "ruff", "check", "."],
-                capture_output=True,
-                text=True,
-                env=subprocess_env(),
-                check=False,
-            )
-            ruff_ok = completed.returncode == 0
-            tests_detail = "Linter passed (0 errors)" if ruff_ok else "Linter reported notices"
-        except Exception:  # noqa: S110
-            tests_detail = "Linter execution deferred (ambient)"
+        probes: list[tuple[str, list[str]]] = [
+            ("Linter", ["uv", "run", "ruff", "check", "."]),
+            ("Tests", ["uv", "run", "python", "-m", "pytest", "-q"]),
+        ]
+        details: list[str] = []
+        failed = False
+        deferred = False
+        for label, argv in probes:
+            try:
+                completed = subprocess.run(  # noqa: S603 - argv is a list; shell is never used
+                    argv,
+                    capture_output=True,
+                    text=True,
+                    env=subprocess_env(),
+                    check=False,
+                )
+            except Exception as exc:  # noqa: BLE001 - probe is advisory; record and continue
+                details.append(f"{label} execution deferred ({type(exc).__name__})")
+                deferred = True
+                continue
+            if completed.returncode == 0:
+                details.append(f"{label} passed")
+            else:
+                details.append(f"{label} failed (exit {completed.returncode})")
+                failed = True
+        tests_detail = "; ".join(details)
+        if failed:
+            quality_status = "failed"
+        elif deferred:
+            quality_status = "deferred"
+        else:
+            quality_status = "ok"
 
     steps.append({
         "step": 1,
         "name": "quality_verification",
         "detail": tests_detail,
-        "status": "ok",
+        "status": quality_status,
     })
 
     # Step 2: Git status, diff logs, and task queue scan
     git_detail = "Git scan complete"
+    git_status = "ok"
     untracked_count = 0
     modified_count = 0
     try:
@@ -981,8 +1026,13 @@ def cmd_fall(args: argparse.Namespace) -> int:
             untracked_count = sum(1 for line in lines if line.startswith("??"))
             modified_count = len(lines) - untracked_count
             git_detail = f"Git status: {modified_count} modified, {untracked_count} untracked files"
-    except Exception:  # noqa: S110
-        git_detail = "Git inspection unavailable"
+        else:
+            # An unavailable git must not read as a clean scan.
+            git_detail = f"Git status unavailable (exit {git_res.returncode})"
+            git_status = "failed"
+    except Exception as exc:  # noqa: BLE001 - scan is advisory; record and continue
+        git_detail = f"Git inspection unavailable ({type(exc).__name__})"
+        git_status = "failed"
 
     steps.append({
         "step": 2,
@@ -990,7 +1040,7 @@ def cmd_fall(args: argparse.Namespace) -> int:
         "detail": git_detail,
         "modified_files": modified_count,
         "untracked_files": untracked_count,
-        "status": "ok",
+        "status": git_status,
     })
 
     # Step 3: Adaptive constraint & resource calibration
@@ -1015,25 +1065,39 @@ def cmd_fall(args: argparse.Namespace) -> int:
             fast_path_hit=True,
         ),
     ]
-    adapted = adapt_budget(sample_results, cfg)
-    constraint_detail = f"Constraints adapted for resting state: soft_target={adapted.soft_ms:.1f}ms, hard_max={adapted.max_ms:.1f}ms"
+    if a.adapt_constraints:
+        adapted = adapt_budget(sample_results, cfg)
+        constraint_detail = f"Constraints adapted for resting state: soft_target={adapted.soft_ms:.1f}ms, hard_max={adapted.max_ms:.1f}ms"
+        constraint_status = "ok"
+    else:
+        adapted = cfg
+        constraint_detail = f"Constraints left unadapted (--no-adapt-constraints): soft_target={cfg.soft_ms:.1f}ms, hard_max={cfg.max_ms:.1f}ms"
+        constraint_status = "skipped"
 
     steps.append({
         "step": 3,
         "name": "adaptive_constraints",
         "detail": constraint_detail,
         "adapted_soft_ms": adapted.soft_ms,
-        "status": "ok",
+        "status": constraint_status,
     })
 
     # Step 4: Cache footprint & ephemeral resource reclaim
     cleaned_items = 0
     if a.clean_cache:
         root = workspace_root()
+        # `p` comes from root.rglob, so is_inside_workspace(p) was always True
+        # and contained nothing. What actually needs excluding is installed
+        # third-party bytecode: recompiling every dependency is not what a
+        # session wind-down implies, and the venv may be shared or read-only.
+        skip_roots = {"/.venv/", "/site-packages/", "/test_env/", "/node_modules/"}
         for p in root.rglob("__pycache__"):
-            if is_inside_workspace(p) and p.is_dir():
-                shutil.rmtree(p, ignore_errors=True)
-                cleaned_items += 1
+            if not p.is_dir():
+                continue
+            if any(marker in f"{p.as_posix()}/" for marker in skip_roots):
+                continue
+            shutil.rmtree(p, ignore_errors=True)
+            cleaned_items += 1
         cache_detail = f"Cache cleaned: {cleaned_items} __pycache__ directories pruned"
     else:
         cache_detail = "Cache footprint minimized (quiescent)"
@@ -1053,19 +1117,27 @@ def cmd_fall(args: argparse.Namespace) -> int:
         "status": "ok",
     })
 
+    failed_steps = [s for s in steps if s["status"] == "failed"]
+    overall = "degraded" if failed_steps else "resting"
+
     if a.json:
         print(json.dumps({
-            "status": "resting",
+            "status": overall,
             "scope": "fall",
             "steps": steps,
         }, indent=2), file=stdout)
     elif not a.quiet:
         print("[FALL] Concluding session & transitioning to quiescent recharge mode...", file=stdout)
         for s in steps:
-            print(f"  ✓ Step {s['step']}: {s['name']} — {s['detail']}", file=stdout)
-        print("✓ Session closed cleanly. Resources conserved and resting state active.", file=stdout)
+            mark = {"ok": "✓", "failed": "✗", "skipped": "–", "deferred": "?"}.get(s["status"], "•")
+            print(f"  {mark} Step {s['step']}: {s['name']} — {s['detail']}", file=stdout)
+        if failed_steps:
+            names = ", ".join(str(s["name"]) for s in failed_steps)
+            print(f"✗ Session closed with unmet checks: {names}.", file=stderr)
+        else:
+            print("✓ Session closed cleanly. Resources conserved and resting state active.", file=stdout)
 
-    return EXIT_OK
+    return EXIT_OK if not failed_steps else EXIT_FAILURE
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -1101,7 +1173,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="structured quality checks, git & task scan, and resource conservation/recharge mode",
         description="Concludes active session, audits git/tasks, adaptively tunes constraints, and enters restful recharge mode.",
     )
-    p_fall.add_argument("--skip-tests", action="store_true", help="skip running verification test suite")
+    p_fall.add_argument("--skip-tests", action="store_true", help="skip the verification probes (linter and test suite)")
+    p_fall.add_argument(
+        "--no-adapt-constraints",
+        dest="adapt_constraints",
+        action="store_false",
+        default=True,
+        help="report the resting-state timeout budget without adapting it",
+    )
     p_fall.add_argument("--clean-cache", action="store_true", help="prune pycache and ephemeral cache footprint")
     p_fall.add_argument("--json", action="store_true", help="emit wind-down report as JSON")
     p_fall.add_argument("-q", "--quiet", action="store_true", help="suppress step-by-step progress output")

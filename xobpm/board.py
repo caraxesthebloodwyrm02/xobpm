@@ -103,8 +103,13 @@ class Board:
         return [rack.get(step.pedal) for step in self.steps]
 
     def mutating(self, rack: Rack) -> list[Pedal]:
-        """Pedals in this board that change state. Drives the execute/emit split."""
-        return [p for p in self.pedals(rack) if p.effective_mutates]
+        """Pedals in this board that block execution. Drives the execute/emit split.
+
+        Delegates to :attr:`Pedal.is_executable` so this agrees with
+        ``run.classify``: unbound pedals count here even when explicitly marked
+        read-only — an unwired pedal is a wiring gap, not a grant.
+        """
+        return [p for p in self.pedals(rack) if not p.is_executable]
 
     def frame_count(self, rack: Rack) -> int:
         """How many frames this board resolves to, without building them."""

@@ -115,6 +115,16 @@ class IntentResolutionPlan:
         return "\n".join(lines)
 
 
+def spearman_rank_correlation(ranks_a: dict[str, int], ranks_b: dict[str, int]) -> float:
+    """Computes Spearman's rank correlation coefficient between two sets of ranks."""
+    n = len(ranks_a)
+    if n <= 1:
+        return 1.0
+    sum_d_sq = sum((ranks_a[item] - ranks_b.get(item, 0)) ** 2 for item in ranks_a)
+    denom = n * (n**2 - 1)
+    return round(1.0 - (6.0 * sum_d_sq / denom), 4)
+
+
 class IntentResolver:
     """Resolves natural language prompts to calibrated knob parameter modulations."""
 
@@ -321,6 +331,36 @@ class IntentResolver:
                 )
             )
 
+        # Profile B weights: safety-first contrast
+        weights_b = SynthesisWeights(
+            safety=10.0,
+            mutation_penalty=-5.0,
+            history_success=1.0,
+            history_failure=-1.0,
+            popularity=0.5,
+            user_priority=1.0,
+            bias=0.0,
+        )
+
+        candidates_b = [
+            Candidate(
+                pedal_name=c.pedal_name,
+                board_name="intent_plan",
+                features=c.features,
+                raw_score=score(c.features, weights_b),
+                rank=0,
+            )
+            for c in raw_candidates
+        ]
+
+        ranked_a = rank_candidates(list(raw_candidates))
+        ranked_b = rank_candidates(candidates_b)
+
+        ranks_a = {c.pedal_name: c.rank for c in ranked_a}
+        ranks_b = {c.pedal_name: c.rank for c in ranked_b}
+
+        correlation = spearman_rank_correlation(ranks_a, ranks_b)
+
         # ── Step 5: Timeout gate wraps ranking + bias ─────────────────────
         ranked_with_bias: list[dict[str, Any]] = []
 
@@ -354,6 +394,13 @@ class IntentResolver:
             config=self._timeout_config,
         )
         ranked_with_bias = gate_result.result or []
+
+        synthesis_gate = gate_result.to_dict()
+        synthesis_gate["ab_comparison"] = {
+            "profile_a_ranks": ranks_a,
+            "profile_b_ranks": ranks_b,
+            "rank_correlation": correlation,
+        }
 
         # ── Step 6: Re-order modulations by biased synthesis rank ───────────
         pedal_rank: dict[str, int] = {
@@ -403,7 +450,7 @@ class IntentResolver:
             reasons=reasons,
             frames_preview=frames_preview,
             ranked_candidates=ranked_with_bias,
-            synthesis_gate=gate_result.to_dict(),
+            synthesis_gate=synthesis_gate,
         )
 
     def _extract_pedal_targets(self, prompt: str) -> list[str]:

@@ -42,7 +42,6 @@ def rack() -> Rack:
                 Knob(name="threshold", kind="int", lo=0, hi=127, default=64),
             ),
             binding=EnvBinding(keys={"master": "EQ_MASTER", "threshold": "EQ_THRESHOLD"}),
-            mutates=False,
         )
     )
     r.add(
@@ -50,7 +49,6 @@ def rack() -> Rack:
             name="scale",
             knobs=(Knob(name="factor", kind="float"),),
             binding=PhraseBinding(template="scale:{factor}", dialect="mangrove.phase"),
-            mutates=False,
         )
     )
     r.add(
@@ -58,7 +56,6 @@ def rack() -> Rack:
             name="probe",
             knobs=(Knob(name="name", kind="str", default="registry"),),
             binding=ArgvBinding(argv=("bin/tron-health", "--probe", "{name}"), mutates=False),
-            mutates=False,
         )
     )
     r.add(
@@ -66,7 +63,6 @@ def rack() -> Rack:
             name="germinate",
             knobs=(),
             binding=ArgvBinding(argv=("bin/tron-root", "germinate"), mutates=True),
-            mutates=True,
         )
     )
     return r

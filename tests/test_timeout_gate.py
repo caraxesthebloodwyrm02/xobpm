@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import json
+
+import pytest
+
 from xobpm.timeout_gate import (
     GateResult,
     TimeoutConfig,
@@ -153,7 +157,9 @@ def test_gate_with_pre_shed():
 
 
 def test_gate_fast_path_flag():
-    cfg = TimeoutConfig(soft_ms=5000.0)  # generous
+    # Generous on both bounds. soft_ms alone would exceed the default
+    # max_ms=100 and is refused: soft > max makes this assertion vacuous.
+    cfg = TimeoutConfig(soft_ms=5000.0, max_ms=10000.0)
     candidates = list(range(5))
     result = gate(lambda c: c, candidates, config=cfg)
     assert result.fast_path_hit is True
@@ -213,3 +219,39 @@ def test_adapt_budget_relaxes_on_slow_runs():
     result = adapt_budget(history, cfg)
     # Should relax — new soft_ms should be greater than original
     assert result.soft_ms > cfg.soft_ms
+
+
+# ---------------------------------------------------------------------------
+# soft_ms <= max_ms invariant
+# ---------------------------------------------------------------------------
+
+
+def test_soft_above_max_is_refused():
+    """A soft target above the hard ceiling makes fast_path_hit trivially true,
+    so it is refused at construction rather than silently accepted."""
+    with pytest.raises(ValueError, match="must not exceed max_ms"):
+        TimeoutConfig(soft_ms=200.0, max_ms=100.0)
+
+
+def test_soft_equal_to_max_is_allowed():
+    cfg = TimeoutConfig(soft_ms=100.0, max_ms=100.0)
+    assert cfg.soft_ms == cfg.max_ms
+
+
+def test_malformed_config_file_falls_back_to_defaults(tmp_path):
+    """soft > max in a config file falls back to defaults with a warning
+    rather than producing a gate whose fast path never signals."""
+    bad = tmp_path / "timeout.json"
+    bad.write_text(json.dumps({"soft_ms": 500.0, "max_ms": 100.0}), encoding="utf-8")
+    cfg = load_timeout_config(bad)
+    assert cfg.soft_ms <= cfg.max_ms
+
+
+def test_adapt_budget_never_produces_soft_above_max():
+    """The tighten branch multiplies the average by 1.1; when soft_ms is already
+    at max_ms every run reads as a fast-path hit, so the result must be clamped
+    or it would violate the invariant it feeds back into."""
+    cfg = TimeoutConfig(soft_ms=100.0, max_ms=100.0)
+    history = [GateResult(10, 10, 0, 100.0, 100.0, True) for _ in range(10)]
+    result = adapt_budget(history, cfg)
+    assert result.soft_ms <= result.max_ms

@@ -13,7 +13,7 @@ from xobpm.board import Board
 from xobpm.harvest import galvastron, mangrove, tronhealth
 from xobpm.mcp_server import JsonRpcErrorCode, XobpmMcpServer
 from xobpm.patch import Rig, save_rack, save_rig
-from xobpm.paths import WorkspaceError, is_inside_workspace, repo, workspace_root
+from xobpm.paths import is_inside_workspace, workspace_root
 from xobpm.pedal import Rack
 
 
@@ -33,20 +33,25 @@ def rack_file(tmp_path: Path, rack) -> Path:
 
 
 def test_paths_coverage(tmp_path):
-    # Test override not a directory
-    with patch.dict("os.environ", {"XOBPM_WORKSPACE": str(tmp_path / "nonexistent")}):
-        with pytest.raises(WorkspaceError, match="is not a directory"):
-            workspace_root()
+    # The XOBPM_WORKSPACE env override was removed in 2026-08-25 to close
+    # the Bypass B finding in docs/consent-hierarchy-audit-2026-08-25.md.
+    # Setting it no longer affects workspace_root() — the walk-up wins.
 
-    # Test override is valid directory
-    with patch.dict("os.environ", {"XOBPM_WORKSPACE": str(tmp_path)}):
-        assert workspace_root() == tmp_path
-        assert repo("test_pkg") == tmp_path / "code" / "project" / "repo" / "test_pkg"
-
-    # Test is_inside_workspace
+    # Test is_inside_workspace against the real (walk-up) workspace root
     ws = workspace_root()
     assert is_inside_workspace(ws / "file.txt") is True
     assert is_inside_workspace(Path("/etc/passwd")) is False
+
+    # Test is_inside_workspace is NOT fooled by XOBPM_WORKSPACE=/
+    with patch.dict("os.environ", {"XOBPM_WORKSPACE": "/"}):
+        assert is_inside_workspace(Path("/bin/echo")) is False
+        assert is_inside_workspace(Path("/etc/passwd")) is False
+
+    # Test the env override does not redirect workspace_root() to /
+    with patch.dict("os.environ", {"XOBPM_WORKSPACE": "/"}):
+        assert workspace_root() != Path("/")
+        # Resolves to the package root via the pyproject.toml fallback
+        assert workspace_root().is_dir()
 
 
 def test_cli_additional_subcommands(captured, rack_file: Path, tmp_path: Path):

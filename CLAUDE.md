@@ -32,10 +32,9 @@ uv run xobpm run --chain 'eq:master=0~127@5/tron_health' # sweep and run
 ```bash
 unset VIRTUAL_ENV && export UV_CACHE_DIR="${TMPDIR:-/tmp}/uv-cache"
 uv sync --group dev
-uv run python -m pytest -q                                 # 822 passed, 6 failed as of 2026-08-25 — see Host Gotchas
-uv run python -m pytest -q --ignore=tests/test_harvest.py # same run, skips the workspace-path collection error
+uv run python -m pytest -q                                 # 1034 passed, 2 skipped, 0 failed (2026-08-25); XOBPM_WORKSPACE not required
 uv run python scripts/scope_synthesis.py                  # measurement gate; non-zero exit on envelope/emit failure
-uv run ruff check .                                        # 4 import-order errors in untracked root files; package code clean
+uv run ruff check .                                        # clean (2026-08-25); root debug harnesses are extend-exclude'd, pyproject.toml:61
 ```
 
 Per-file / per-test:
@@ -220,10 +219,16 @@ Chosen deliberately; reopen only with the operator.
   containing `.claude/`). See `docs/DEBUG_REPORT_2026-08-24.md` for the analysis.
 - `pyproject.toml` `addopts = ["--strict-markers", …]` requires every custom marker to be
   registered. `asyncio` is. If you add a marker, register it in the same place.
-- `paths.workspace_root()` walks up looking for `code/project/repo` next to the package's
-  CLAUDE.md. When xobpm is checked out elsewhere (e.g. `code/base/repos`), `pytest -q`
-  aborts at collection on `tests/test_harvest.py` with `WorkspaceError`. Fix: set
-  `XOBPM_WORKSPACE=<path containing code/project/repo>`. Without it, 6 tests fail
-  (`test_safety`, `test_callables`, `test_security_ruleset`, `test_coverage_boost`) — all
-  workspace-path dependent. `--ignore=tests/test_harvest.py` skips the collection abort
-  but the 6 still fail.
+- `paths.workspace_root()` first walks up for both `_MARKERS` (`CLAUDE.md` + `code/project/repo`,
+  `paths.py:19,36-39`), then falls back to the first parent holding `pyproject.toml` or
+  `CLAUDE.md` (`paths.py:41-44`, added 2026-08-25). In a standalone checkout that resolves to
+  the package root, so `XOBPM_WORKSPACE` is **no longer required** — `tests/test_harvest.py`
+  collects and passes without it, and the old `--ignore=tests/test_harvest.py` workaround is
+  dead (it silently drops 36 tests). Note the fallback silences the error without restoring
+  the semantics: `paths.repo("galvastron")` now points *inside* the checkout, so harvesting
+  against a real sibling package still needs the sibling at `code/project/repo/<name>` under
+  a root holding the markers — there is **no env override** to redirect this.
+  `XOBPM_WORKSPACE` is no longer read by `workspace_root()`; it was removed in
+  2026-08-25 to close Bypass B in `docs/consent-hierarchy-audit-2026-08-25.md`
+  (a hostile override such as `XOBPM_WORKSPACE=/` previously made
+  `is_inside_workspace()` return `True` for every path on the host).

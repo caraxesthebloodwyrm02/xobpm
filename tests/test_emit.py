@@ -115,7 +115,6 @@ def test_bool_values_render_as_one_and_zero() -> None:
             name="dbg",
             knobs=(Knob(name="on", kind="bool", default=False),),
             binding=EnvBinding(keys={"on": "MANGROVE_APPARAT_DEBUG"}),
-            mutates=False,
         )
     )
     board, frames = _frames(r, "dbg:on=true")

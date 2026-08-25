@@ -552,12 +552,6 @@ main {
   background: color-mix(in srgb, var(--sr-panel-border) 80%, transparent);
 }
 
-.timeline-event {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-}
-
 .timeline-nominal-tick {
   position: absolute;
   top: 8px;

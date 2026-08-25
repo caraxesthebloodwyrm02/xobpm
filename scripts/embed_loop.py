@@ -256,10 +256,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--iterations", type=int, default=len(DEFAULT_INTENTS), help="max iterations (default: all default intents)")
     parser.add_argument("--receipts", type=Path, default=Path("docs/loop-receipts.jsonl"), help="receipts log path")
+    parser.add_argument("--intents", choices=["abrasive", "cold"], default="abrasive", help="intents trajectory (abrasive | cold)")
     parser.add_argument("--quiet", action="store_true", help="suppress the per-iteration summary on stderr")
     args = parser.parse_args(argv)
 
-    intents = DEFAULT_INTENTS
+    intents = ALL_TRAJECTORIES.get(args.intents, DEFAULT_INTENTS)
     exit_code = run(
         intents,
         max_iterations=max(1, args.iterations),

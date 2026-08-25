@@ -124,14 +124,19 @@ class FrameResult:
 
 
 def classify(board: Board, rack: Rack, frame: Frame) -> tuple[bool, str]:
-    """Whether a frame may run, and why not if it may not."""
+    """Whether a frame may run, and why not if it may not.
+
+    Unbound wins over mutating in the reason so a pedal that was never wired
+    reports as ``unbound`` even though its fail-closed verdict is also
+    "mutates" — the operator's fix differs (bind it vs grant read-only).
+    """
     actions = actions_for(board, rack, frame)
-    blocking = [a["pedal"] for a in actions if a["mutates"]]
-    if blocking:
-        return False, f"mutating pedal(s): {', '.join(sorted(set(blocking)))}"
     unbound = [a["pedal"] for a in actions if a["kind"] == "unbound"]
     if unbound:
         return False, f"unbound pedal(s): {', '.join(sorted(set(unbound)))}"
+    blocking = [a["pedal"] for a in actions if a["mutates"]]
+    if blocking:
+        return False, f"mutating pedal(s): {', '.join(sorted(set(blocking)))}"
     return True, ""
 
 
@@ -240,6 +245,19 @@ def _run_argv(
 
     executable = Path(argv[0])
     cwd = action.get("cwd")
+
+    # cwd is just as powerful as the executable itself: a relative
+    # argv[0] resolves against it, and the child process inherits it.
+    # The executable check below assumes cwd is already inside the
+    # workspace, so do this first. Audit §1, secondary gap.
+    if cwd and not is_inside_workspace(Path(cwd)):
+        return ActionResult(
+            pedal=pedal,
+            kind="argv",
+            status="failed",
+            detail=f"refusing to run {argv[0]!r}: cwd resolves outside the workspace",
+        )
+
     if not executable.is_absolute() and cwd:
         executable = Path(cwd) / executable
 

@@ -366,7 +366,6 @@ def make_placement_pedal(name: str = "placement") -> Pedal:
             dialect="xobpm.placement",
         ),
         doc="Places events on a grid, led by their own tail length.",
-        mutates=False,
         source="hand",
     )
 

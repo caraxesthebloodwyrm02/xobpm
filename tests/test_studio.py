@@ -383,8 +383,8 @@ async def test_run_chain_deferred_frame_runs_nothing_at_all() -> None:
     from xobpm.pedal import Pedal, Rack
 
     rack = Rack()
-    rack.add(Pedal(name="silent", binding=PhraseBinding(template="ok"), mutates=False))
-    rack.add(Pedal(name="mutator", binding=ArgvBinding(argv=("bin/tron-root", "germinate")), mutates=True))
+    rack.add(Pedal(name="silent", binding=PhraseBinding(template="ok")))
+    rack.add(Pedal(name="mutator", binding=ArgvBinding(argv=("bin/tron-root", "germinate"), mutates=True)))
     server = XobpmApiServer(rack=rack)
 
     req = _post("/api/chain/run", {"chain": "silent/mutator"})

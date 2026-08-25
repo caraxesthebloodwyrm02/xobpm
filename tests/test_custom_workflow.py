@@ -47,7 +47,8 @@ class TestBindingRule:
         assert pedal.source == "fx"
         assert pedal.binding is not None
         assert pedal.binding.kind == "python"
-        assert pedal.mutates is False
+        # The verdict now lives on the binding; the pedal no longer carries it.
+        assert pedal.binding.mutates is False
         assert pedal.effective_mutates is False
 
     def test_fx_pedal_without_mutates_defers(self) -> None:

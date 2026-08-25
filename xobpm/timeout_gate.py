@@ -46,6 +46,18 @@ class TimeoutConfig:
     adaptive: bool = True         # learn from history
     history_window: int = 20      # how many recent results to consider
 
+    def __post_init__(self) -> None:
+        # A soft target above the hard ceiling makes `fast_path_hit`
+        # (elapsed <= soft_ms) trivially true for every run inside the budget,
+        # silently disabling the fast-path signal. Refuse rather than clamp:
+        # a caller that wrote soft > max meant something, and guessing which
+        # of the two they meant would hide the mistake.
+        if self.soft_ms > self.max_ms:
+            raise ValueError(
+                f"soft_ms ({self.soft_ms}) must not exceed max_ms ({self.max_ms}): "
+                "a soft target above the hard ceiling makes fast_path_hit meaningless"
+            )
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "max_ms": self.max_ms,
@@ -231,7 +243,11 @@ def adapt_budget(
 
     # Heuristic: if >80% of runs hit fast path, tighten; if <30%, relax.
     if fast_ratio > 0.8:
-        new_soft = max(avg_ms * 1.1, 5.0)  # tighten toward actual average
+        # Tighten toward the actual average, but never above the hard ceiling:
+        # when soft_ms is already at max_ms every run reads as a fast-path hit,
+        # so avg_ms * 1.1 can exceed max_ms and would violate the soft <= max
+        # invariant TimeoutConfig now enforces.
+        new_soft = min(max(avg_ms * 1.1, 5.0), config.max_ms)
     elif fast_ratio < 0.3:
         new_soft = min(avg_ms * 1.5, config.max_ms * 0.9)  # relax
     else:

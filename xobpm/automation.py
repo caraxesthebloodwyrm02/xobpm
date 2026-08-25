@@ -29,13 +29,12 @@ def make_spatial_pedal() -> Pedal:
         name="spatial",
         doc="Controls spatial radius expansion, modulated sensitivity, and stereo soundstage width.",
         knobs=(
-            Knob("radius", kind="float", lo=10.0, hi=10000.0, default=25.0, unit="m", doc="Spatial radius envelope"),
+            Knob("radius", kind="float", lo=10.0, hi=10000.0, default=25.0, unit="m", doc="Spatial radius envelope (extended)"),
             Knob("sensitivity", kind="float", lo=0.0, hi=1.0, default=0.95, unit="ratio", doc="Decay sensitivity factor"),
             Knob("stereo_width", kind="float", lo=1.0, hi=3.0, default=1.0, unit="x", doc="Stereo field soundstage width"),
             Knob("decay_lambda", kind="float", lo=100.0, hi=5000.0, default=1200.0, unit="m", doc="Spatial attenuation lambda"),
         ),
         binding=PhraseBinding(template="spatial:radius={radius}m,sens={sensitivity},width={stereo_width}x", dialect="dsp"),
-        mutates=False,
     )
 
 
@@ -63,7 +62,6 @@ def make_crossover_pedal() -> Pedal:
             Knob("high_width", kind="float", lo=1.0, hi=3.0, default=1.0, unit="x", doc="High-band diffusion width"),
         ),
         binding=PhraseBinding(template="crossover:split={split_freq}Hz,low={low_width}x,high={high_width}x", dialect="dsp"),
-        mutates=False,
     )
 
 
@@ -79,7 +77,6 @@ def make_filter_pedal() -> Pedal:
             Knob("bandpass_active", kind="bool", default=False, doc="Enable series bandpass isolation"),
         ),
         binding=PhraseBinding(template="filter:HPF={hpf_cutoff}Hz,LPF={lpf_cutoff}Hz,Q={resonance_q},series={bandpass_active}", dialect="dsp"),
-        mutates=False,
     )
 
 
@@ -95,7 +92,6 @@ def make_reverb_pedal() -> Pedal:
             Knob("damping", kind="float", lo=1000.0, hi=20000.0, default=16000.0, unit="Hz", doc="High-cut damping frequency"),
         ),
         binding=PhraseBinding(template="reverb:wet={wet_dry},decay={decay}s,shimmer={shimmer}", dialect="dsp"),
-        mutates=False,
     )
 
 
@@ -111,7 +107,6 @@ def make_delay_pedal() -> Pedal:
             Knob("ducking_db", kind="float", lo=-36.0, hi=0.0, default=0.0, unit="dB", doc="Sidechain transient ducking"),
         ),
         binding=PhraseBinding(template="delay:wet={wet_dry},fb={feedback},duck={ducking_db}dB", dialect="dsp"),
-        mutates=False,
     )
 
 
@@ -126,7 +121,6 @@ def make_thermal_washout_pedal() -> Pedal:
             Knob("washout_active", kind="bool", default=False, doc="Engage thermal dawn filter plunge"),
         ),
         binding=PhraseBinding(template="washout:elev={solar_elevation}deg,lux={thermal_radiance},active={washout_active}", dialect="dsp"),
-        mutates=False,
     )
 
 
@@ -173,7 +167,7 @@ def build_spatial_expansion_board(
     if steps is not None:
         radius_steps = width_steps = high_width_steps = steps
     chain = (
-        f"spatial:radius=25^5000@{radius_steps},stereo_width=1.0~2.5@{width_steps}"
+        f"spatial:radius=25^8000@{radius_steps},stereo_width=1.0~2.5@{width_steps}"
         f"/crossover:split_freq=120,low_width=1.0,high_width=1.0~2.5@{high_width_steps}"
     )
     return Board.from_chain("spatial-expansion", chain, doc="Spatial expansion with sub-anchor")

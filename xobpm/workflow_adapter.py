@@ -6,9 +6,10 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 from typing import Any
 
-from .paths import subprocess_env
+from .paths import is_inside_workspace, subprocess_env
 
 
 def run_pipeline_workflow(
@@ -24,15 +25,17 @@ def run_pipeline_workflow(
     """
     if workflow_script_path is None:
         cmd = [sys.executable, "-m", "xobpm.workflow_engine"]
-    elif not os.path.isfile(workflow_script_path):
-        return {"success": False, "error": f"Workflow script not found at {workflow_script_path}"}
     else:
-        from pathlib import Path as _Path
-
-        from .paths import is_inside_workspace as _is_inside
-
-        if not _is_inside(_Path(workflow_script_path)):
+        # Boundary BEFORE existence. Checking isfile() first leaks an oracle:
+        # a caller could distinguish "not found" from "outside the workspace"
+        # and so probe for the existence of paths it is not allowed to reach.
+        # run.py:_run_argv and measure.py order these the same way for the
+        # same reason — an out-of-bounds path is refused without ever being
+        # stat()'d.
+        if not is_inside_workspace(Path(workflow_script_path)):
             return {"success": False, "error": f"Workflow script {workflow_script_path!r} resolves outside the workspace"}
+        if not os.path.isfile(workflow_script_path):
+            return {"success": False, "error": f"Workflow script not found at {workflow_script_path}"}
         cmd = [sys.executable, workflow_script_path]
     cmd.extend(["--json", f"--smoothing={smoothing}"])
     if check_interaction:
