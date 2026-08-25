@@ -1,0 +1,37 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet><style>* { box-sizing: border-box; } body { margin:0; } .mono{font-family:ui-monospace,"SFMono-Regular",Consolas,monospace;}</style></helmet>
+<div style="background:#1A0A00; min-height:100%; padding:36px 28px; font-family:'Segoe UI', ui-sans-serif, system-ui, sans-serif; color:#F5E6C8;">
+  <div style="max-width:920px; margin:0 auto;">
+    <div style="font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:#C4622D; font-weight:700;">Direction B</div>
+    <h1 style="margin:2px 0 6px; font-size:20px; font-weight:700; color:#F7C96E;">Console Grid</h1>
+    <p style="margin:0 0 22px; font-size:12px; color:color-mix(in srgb,#F5E6C8 65%,#1A0A00); max-width:60ch;">
+      All 7 pedals visible at once as compact console tiles — trades the explicit routing
+      line for information density. Better for scanning the whole rack state; worse for
+      seeing signal order at a glance.
+    </p>
+    <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:10px;">
+      <div style="background:#F5E6C8; color:#1A0A00; border-left:3px solid #C4622D; border-radius:3px; padding:10px 12px;"><div style="font-weight:700; font-size:11px; text-transform:uppercase; margin-bottom:6px;">spatial</div><div style="font-size:10px;" class="mono">4 knobs · 25m 0.95 1.0x 1200m</div></div>
+      <div style="background:#F5E6C8; color:#1A0A00; border-left:3px solid #C4622D; border-radius:3px; padding:10px 12px;"><div style="font-weight:700; font-size:11px; text-transform:uppercase; margin-bottom:6px;">crossover</div><div style="font-size:10px;" class="mono">3 knobs · 120Hz 1.0x 1.0x</div></div>
+      <div style="background:#F5E6C8; color:#1A0A00; border-left:3px solid #C4622D; border-radius:3px; padding:10px 12px;"><div style="font-weight:700; font-size:11px; text-transform:uppercase; margin-bottom:6px;">series_filter</div><div style="font-size:10px;" class="mono">4 knobs · 20Hz 20kHz 0.707Q off</div></div>
+      <div style="background:#F5E6C8; color:#1A0A00; border-left:3px solid #C4622D; border-radius:3px; padding:10px 12px;"><div style="font-weight:700; font-size:11px; text-transform:uppercase; margin-bottom:6px;">reverb_shimmer</div><div style="font-size:10px;" class="mono">4 knobs · 0.0 1.2s 0.0 16kHz</div></div>
+      <div style="background:#F5E6C8; color:#1A0A00; border-left:3px solid #C4622D; border-radius:3px; padding:10px 12px;"><div style="font-weight:700; font-size:11px; text-transform:uppercase; margin-bottom:6px;">ping_pong_delay</div><div style="font-size:10px;" class="mono">4 knobs · 0.0 0.30 350Hz 0dB</div></div>
+      <div style="background:#F5E6C8; color:#1A0A00; border-left:3px solid #C4622D; border-radius:3px; padding:10px 12px;"><div style="font-weight:700; font-size:11px; text-transform:uppercase; margin-bottom:6px;">thermal_washout</div><div style="font-size:10px;" class="mono">3 knobs · -8deg 0lux off</div></div>
+      <div style="grid-column:span 3; background:color-mix(in srgb,#1A0A00 85%,#C4622D); color:#F5E6C8; border-left:3px solid #F7C96E; border-radius:3px; padding:10px 12px;"><div style="font-weight:700; font-size:11px; text-transform:uppercase; margin-bottom:6px; color:#F7C96E;">placement — master timing</div><div style="font-size:10px;" class="mono">4 knobs · 16 120bpm 0.0s 0.25</div></div>
+    </div>
+    <div style="margin-top:14px; padding:12px 14px; background:color-mix(in srgb,#1A0A00 85%,#C4622D); border-radius:3px; display:flex; align-items:center; gap:12px;">
+      <span style="font-size:10px; text-transform:uppercase; color:color-mix(in srgb,#F5E6C8 65%,#1A0A00);">Run</span>
+      <div style="flex:1; height:5px; border-radius:3px; background:color-mix(in srgb,#F5E6C8 20%,transparent);"><div style="width:34%; height:100%; background:#C4622D; border-radius:3px;"></div></div>
+      <span class="mono" style="font-size:10px;">87 / 256</span>
+    </div>
+  </div>
+</div>
+</x-dc>
+</body>
+</html>

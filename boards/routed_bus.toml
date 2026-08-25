@@ -1,0 +1,18 @@
+rig = "routed_bus"
+doc = "Mapped routing & bus-chained peripheral pipeline — full 7-node kernel bus (P0→P6) with primary/fallback routing."
+
+[[board]]
+name = "kernel-peripheral-bus"
+chain = "spatial:radius=25^8000@2,stereo_width=1.0~2.5@2/crossover:split_freq=120,low_width=1.0,high_width=1.0~2.5@2/series_filter:hpf_cutoff=20^250@2,lpf_cutoff=20000^800@2,bandpass_active=true/reverb_shimmer:wet_dry=0.1~0.7@2,decay=1.4^5.2@2/ping_pong_delay:wet_dry=0.04~0.6@2,feedback=0.3~0.78@2/thermal_washout:solar_elevation=-2.5~0.0@2,washout_active=true/placement:division=16,bpm=120,tail_s=2.4,lead_bias=0.25"
+doc = "Full bus: P0 spatial → P1 crossover → P2 series_filter → P3 reverb_shimmer → P4 ping_pong_delay → P5 thermal_washout → P6 placement. Mapped to primary node://edge-audio-ingress-01 with fallback node://safe-standby-buffer-09. Shaped rendering via EasyEffectsPresetGenerator (adaptive bypass) + PipeWireLinkManager failover."
+max_frames = 4096
+
+[[board]]
+name = "peripheral-scan-bus"
+chain = "spatial:radius=25~5000@4/crossover:split_freq=120/series_filter:hpf_cutoff=20^250@2"
+doc = "Scan bus for low-level peripheral trace — 3-node probe used for shaped source-node rendering (spatial grid 4-col)."
+
+[[board]]
+name = "dotted-bounce-bus"
+chain = "placement:division=8D,bpm=120,tail_s=1.2,lead_bias=0.25"
+doc = "Time-axis bus: 4-step dotted-eighth bounce cycle (DOTTED_CYCLE_STEPS=4, REALIGN 16 steps = 3 bars) with lead derived from tail_saturation over realign_window."

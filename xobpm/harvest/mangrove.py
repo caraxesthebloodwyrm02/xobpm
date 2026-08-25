@@ -24,14 +24,13 @@ Two registry facts are encoded here:
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from ..binding import PhraseBinding
 from ..knob import KNOB_KINDS, Knob
-from ..paths import mangrove_python, mangrove_root
+from ..paths import mangrove_python, mangrove_root, subprocess_env
 from ..pedal import Pedal, Rack
 
 # Phases that change state outside the grid. Everything else in the registry is
@@ -83,10 +82,7 @@ def read_registry(
             f"{python} not found. Run `uv sync --group dev` in {root} first."
         )
 
-    env = dict(os.environ)
-    # The shell may have an unrelated venv active; mangrove's own interpreter is
-    # invoked directly, so an inherited VIRTUAL_ENV would only confuse tooling.
-    env.pop("VIRTUAL_ENV", None)
+    env = subprocess_env()
 
     try:
         completed = subprocess.run(  # noqa: S603 - argv is a list; shell is never used
@@ -137,7 +133,9 @@ def _knobs_for(entry: dict[str, Any]) -> tuple[Knob, ...]:
     knobs: list[Knob] = []
     for name in order:
         type_name = str(signature[name])
-        kind = type_name if type_name in KNOB_KINDS else "str"
+        kind: Literal["float", "int", "str", "bool"] = (
+            type_name if type_name in KNOB_KINDS else "str"  # type: ignore[assignment]
+        )
         knobs.append(
             Knob(
                 name=name,
@@ -187,7 +185,6 @@ def harvest_mangrove(
                     template=phrase_template(name, knobs), dialect="mangrove.phase"
                 ),
                 doc=doc,
-                mutates=mutates,
                 source="mangrove:PHASE_REGISTRY",
             )
         )

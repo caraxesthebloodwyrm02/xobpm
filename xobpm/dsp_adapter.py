@@ -26,9 +26,27 @@ class EasyEffectsPluginConfig:
 class EasyEffectsPresetGenerator:
     """Generates standard EasyEffects JSON output presets from resolved xobpm frames."""
 
+    #: Lux ceiling for ``thermal_washout.thermal_radiance``, mirroring that knob's
+    #: ``hi``. Radiance is normalised against this before it contributes to a wet
+    #: mix, because ``amount`` is a 0-1 ratio and lux is not.
+    RADIANCE_FULL_SCALE_LUX = 1000.0
+
+    #: How much fully-saturated radiance may add to the reverb wet mix.
+    RADIANCE_WET_CONTRIBUTION = 0.4
+
     @staticmethod
     def frame_to_preset(frame: Frame, preset_name: str = "xobpm_master") -> dict[str, Any]:
-        """Maps a concrete resolved xobpm Frame to an EasyEffects preset structure."""
+        """Maps a concrete resolved xobpm Frame to an EasyEffects preset structure.
+
+        The plugin stack is **adaptive**: a plugin whose source pedal is absent
+        from this frame is emitted at its transparent setting with
+        ``bypass: true``, rather than being dropped. Dropping would change the
+        document's shape frame to frame; bypassing keeps the shape stable while
+        still saying honestly that the pedal contributed nothing. ``delay`` is
+        appended only when ``ping_pong_delay`` is actually present, since there
+        is no transparent-but-present delay worth carrying otherwise.
+        """
+        cls = EasyEffectsPresetGenerator
         vals = frame.values
 
         # 1. Filter parameters (series_filter)
@@ -49,56 +67,84 @@ class EasyEffectsPresetGenerator:
         stereo_width = float(spatial_vals.get("stereo_width", 1.0))
 
         # 4. Thermal Washout parameters (thermal_washout)
+        #
+        # The knob is `thermal_radiance`, not `radiance`. An earlier revision
+        # looked up the latter, so this term silently resolved to 0.0 for every
+        # frame ever emitted — verified by driving the knob to its 1000 lux
+        # ceiling and watching `amount` stay put. Normalising matters as much as
+        # the key: lux is 0-1000 and `amount` is a ratio, so the raw value would
+        # have pushed `amount` to ~400.
         washout_vals = vals.get("thermal_washout", {})
-        washout_radiance = float(washout_vals.get("radiance", 0.0))
+        radiance_lux = float(washout_vals.get("thermal_radiance", 0.0))
+        radiance_norm = min(1.0, max(0.0, radiance_lux / cls.RADIANCE_FULL_SCALE_LUX))
+        wet_total = min(1.0, wet_mix + radiance_norm * cls.RADIANCE_WET_CONTRIBUTION)
 
-        # EasyEffects JSON Preset Schema
-        preset: dict[str, Any] = {
-            "output": {
-                "blocklist": [],
-                "plugins_order": [
-                    "stereo_tools",
-                    "filter#0",
-                    "filter#1",
-                    "reverberation",
-                ],
-                "stereo_tools": {
-                    "bypass": False,
-                    "stereo_width": stereo_width,
-                    "balance": 0.0,
-                    "mute_l": False,
-                    "mute_r": False,
-                },
-                "filter#0": {
-                    "bypass": False,
-                    "mode": "Highpass",
-                    "frequency": hpf_cutoff,
-                    "q": q_factor,
-                    "slope": "12 dB/oct",
-                },
-                "filter#1": {
-                    "bypass": False,
-                    "mode": "Lowpass",
-                    "frequency": lpf_cutoff,
-                    "q": q_factor,
-                    "slope": "12 dB/oct",
-                },
-                "reverberation": {
-                    "bypass": False,
-                    "decay-time": decay_s,
-                    "amount": round(wet_mix + (washout_radiance * 0.4), 3),
-                    "hf-damping": damping_hz,
-                    "room-size": "Large" if radius_m > 3000 else "Medium",
-                },
+        # 5. Crossover — no EasyEffects plugin in this stack makes a band mono
+        # below a frequency, so the split is carried as a boundary marker and in
+        # metadata rather than being faked with a plugin that does something
+        # else. high_width is what actually reaches the stereo stage.
+        crossover_vals = vals.get("crossover", {})
+        split_freq = float(crossover_vals.get("split_freq", 0.0)) or None
+        high_width = float(crossover_vals.get("high_width", 1.0))
+
+        # 6. Delay (ping_pong_delay) — previously unmapped entirely.
+        delay_vals = vals.get("ping_pong_delay", {})
+
+        order = ["stereo_tools", "filter#0", "filter#1", "reverberation"]
+        output: dict[str, Any] = {
+            "blocklist": [],
+            "plugins_order": order,
+            "stereo_tools": {
+                "bypass": not (spatial_vals or crossover_vals),
+                "stereo_width": round(stereo_width * high_width, 4),
+                "balance": 0.0,
+                "mute_l": False,
+                "mute_r": False,
             },
+            "filter#0": {
+                "bypass": not filter_vals,
+                "mode": "Highpass",
+                "frequency": hpf_cutoff,
+                "q": q_factor,
+                "slope": "12 dB/oct",
+            },
+            "filter#1": {
+                "bypass": not filter_vals,
+                "mode": "Lowpass",
+                "frequency": lpf_cutoff,
+                "q": q_factor,
+                "slope": "12 dB/oct",
+            },
+            "reverberation": {
+                "bypass": not (reverb_vals or washout_vals),
+                "decay-time": decay_s,
+                "amount": round(wet_total, 3),
+                "hf-damping": damping_hz,
+                "room-size": "Large" if radius_m > 3000 else "Medium",
+            },
+        }
+
+        if delay_vals:
+            order.append("delay")
+            output["delay"] = {
+                "bypass": False,
+                "wet": float(delay_vals.get("wet_dry", 0.0)),
+                "feedback": float(delay_vals.get("feedback", 0.0)),
+                "highpass-freq": float(delay_vals.get("high_pass", 20.0)),
+                "ducking-db": float(delay_vals.get("ducking_db", 0.0)),
+            }
+
+        return {
+            "output": output,
             "_metadata": {
                 "generator": "xobpm.dsp_adapter",
                 "preset_name": preset_name,
                 "frame_index": frame.index,
                 "axes": frame.axes,
+                "pedals_present": sorted(vals),
+                "crossover_split_hz": split_freq,
             },
         }
-        return preset
 
     @classmethod
     def emit_presets(cls, board: Board, rack: Rack, frames: list[Frame]) -> str:

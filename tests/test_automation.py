@@ -58,6 +58,17 @@ def test_crossover_pedal_sub_anchor():
     assert pedal.effective_mutates is False
 
 
+def test_low_width_doc_discloses_inverted_polarity():
+    # low_width's "x" unit means the OPPOSITE of its siblings: for
+    # stereo_width/high_width, larger x = wider (1.0 = neutral). For
+    # low_width, larger x = NARROWER (1.0 = "mono punch", its own maximum).
+    # The doc must say so explicitly rather than leave a reader to infer it
+    # from the SEMANTIC_RULES "tight"/"focus" values alone.
+    pedal = make_crossover_pedal()
+    doc = pedal.knob("low_width").doc.lower()
+    assert "invert" in doc or "opposite" in doc, pedal.knob("low_width").doc
+
+
 def test_filter_pedal_series_isolation():
     pedal = make_filter_pedal()
     assert pedal.name == "series_filter"

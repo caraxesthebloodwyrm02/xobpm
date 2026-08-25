@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from .binding import Binding, binding_from_dict
+from .binding import Binding, JsonBinding, binding_from_dict
 from .chain import Step
 from .knob import Knob
 
@@ -33,17 +33,21 @@ class Pedal:
         knobs: Ordered knobs. Order defines positional argument mapping.
         binding: What firing this pedal actually drives.
         doc: One-line description.
-        mutates: Whether firing changes state. ``None`` defers to the binding's
-            conservative default, which is ``True`` wherever the answer is not
-            provably no.
         source: Provenance — ``"hand"``, or the catalog it was harvested from.
+
+    Note:
+        The mutation verdict is the binding's, not the pedal's. A pedal cannot
+        override a binding's verdict — that is the lever the audit
+        (``docs/consent-hierarchy-audit-2026-08-25.md``, Bypass A) found
+        reachable from a loaded ``rack.json``. The legitimate read-only path
+        for harvested catalogs is ``ArgvBinding.mutates``, set on the binding
+        by the harvest layer with the binding kind.
     """
 
     name: str
     knobs: tuple[Knob, ...] = ()
     binding: Binding | None = None
     doc: str = ""
-    mutates: bool | None = None
     source: str = "hand"
 
     def __post_init__(self) -> None:
@@ -61,12 +65,35 @@ class Pedal:
 
     @property
     def effective_mutates(self) -> bool:
-        """Whether firing this pedal changes state. Fails closed."""
-        if self.mutates is not None:
-            return self.mutates
+        """Whether firing this pedal changes state. Fails closed.
+
+        Authority is the binding. A pedal with no binding fails closed to
+        ``True`` (unbound is mutating) — even though ``is_executable``
+        also blocks unbound pedals for a different reason, the verdict
+        here stays conservative so a downstream report that only reads
+        ``effective_mutates`` cannot be tricked by an unwired pedal.
+        """
         if self.binding is None:
             return True
         return self.binding.default_mutates
+
+    @property
+    def is_executable(self) -> bool:
+        """Whether a frame containing this pedal may run at all.
+
+        Single source of truth for the execute/defer gate, shared by
+        ``run.classify`` and ``Board.mutating``. Fails closed three ways:
+
+        * unbound (``binding is None``) — no wiring means no execution, even
+          when explicitly marked read-only;
+        * mutating by effective verdict;
+        * ``json`` bindings — patches are emitted, never applied.
+        """
+        if self.binding is None:
+            return False
+        if isinstance(self.binding, JsonBinding):
+            return False
+        return not self.effective_mutates
 
     def knob(self, name: str) -> Knob:
         for knob in self.knobs:
@@ -123,21 +150,20 @@ class Pedal:
             out["binding"] = self.binding.to_dict()
         if self.doc:
             out["doc"] = self.doc
-        if self.mutates is not None:
-            out["mutates"] = self.mutates
         if self.source:
             out["source"] = self.source
         return out
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Pedal:
+        # `mutates` is silently dropped. The verdict is the binding's;
+        # a loaded rack.json cannot elevate what the binding didn't ship.
         binding_data = data.get("binding")
         return cls(
             name=data["name"],
             knobs=tuple(Knob.from_dict(k) for k in data.get("knobs", ())),
             binding=binding_from_dict(binding_data) if binding_data else None,
             doc=data.get("doc", ""),
-            mutates=data.get("mutates"),
             source=data.get("source", "hand"),
         )
 
@@ -238,6 +264,5 @@ def _renamed(pedal: Pedal, name: str) -> Pedal:
         knobs=pedal.knobs,
         binding=pedal.binding,
         doc=pedal.doc,
-        mutates=pedal.mutates,
         source=pedal.source,
     )

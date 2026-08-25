@@ -1,0 +1,695 @@
+/* xobpm Studio — Sunrise Thermostat palette.
+ *
+ * Night ground, parchment panels, ember accents. The palette was chosen for
+ * this rack on purpose: automation.py's thermal_washout pedal already models
+ * a sunrise (solar_elevation climbing to dawn), so candlelight/sky/ember read
+ * as the same idea the DSP is describing, not decoration bolted on top.
+ */
+
+:root {
+  --sunrise-night:       #1A0A00;
+  --sunrise-ember:       #C4622D;
+  --sunrise-amber:       #D4883A;
+  --sunrise-candlelight: #F7C96E;
+  --sunrise-parchment:   #F5E6C8;
+
+  /* semantic layer */
+  --sr-bg:           var(--sunrise-night);
+  --sr-surface:      var(--sunrise-parchment);
+  --sr-accent:       var(--sunrise-ember);
+  --sr-accent-hover: var(--sunrise-amber);
+  --sr-highlight:    var(--sunrise-candlelight);
+
+  /* derived, not part of the named palette: text/border tones pulled from
+     the same six colours rather than introduced fresh. */
+  --sr-panel-border: color-mix(in srgb, var(--sunrise-night) 70%, var(--sunrise-ember));
+  --sr-text:         var(--sunrise-night);
+  --sr-text-dim:     color-mix(in srgb, var(--sunrise-night) 55%, var(--sunrise-parchment));
+  --sr-error:        #8c2a1e;
+  --sr-error-text:   #ff9d85;
+  --sr-shadow:       rgba(0, 0, 0, 0.2);
+  --sr-void:         #000;
+
+  /* AA-contrast (4.5:1) variants of existing roles, used only where the
+     plain role fails against its actual background. Measured with
+     scripts/theme_probe.py range — see docs/THEME-SPEC.md. Not new hues:
+     both are still color-mix() over the six named palette colours. */
+  --sr-accent-ink:    color-mix(in srgb, var(--sunrise-ember) 75%, var(--sunrise-night));  /* 4.98:1 w/ parchment text */
+  --sr-text-dim-ink:  color-mix(in srgb, var(--sunrise-night) 70%, var(--sunrise-parchment)); /* 5.42:1 on target-btn's light surface */
+  --sr-text-dim-pale: color-mix(in srgb, var(--sunrise-night) 40%, var(--sunrise-parchment)); /* 5.53:1 on timeline-table th's dark surface */
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--sr-bg);
+  color: var(--sr-surface);
+  font-family: "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  font-size: 14px;
+}
+
+header {
+  padding: 1.2rem 1.5rem 0.6rem;
+}
+
+header h1 {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--sr-highlight);
+}
+
+header p {
+  margin: 0.25rem 0 0;
+  color: color-mix(in srgb, var(--sr-highlight) 55%, var(--sr-bg));
+  font-size: 0.8rem;
+}
+
+main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 0.5rem 1.5rem 3rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+/* ---- pedal panel --------------------------------------------------- */
+
+/* #panels holds nothing but the .pedal stack studio.js renders (see
+   renderPanels() in studio.js — it clears #panels and appends one .pedal
+   per rack entry, in chain order). That makes #panels a safe anchor for a
+   pure-CSS routing spine: no markup change needed, and nothing here reaches
+   into a class or id studio.js creates or queries. */
+#panels {
+  position: relative;
+  padding-left: 1.7rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+/* Routing spine — one continuous line down the pedal stack, in signal
+   order. Reuses .timeline-lead-connector's accent -> highlight gradient
+   idiom (there: a horizontal displacement bar; here: vertical, spanning the
+   whole stack) so the two "this connects two things" idioms on the page
+   read as the same visual language. */
+#panels::before {
+  content: "";
+  position: absolute;
+  top: 0.2rem;
+  bottom: 0.2rem;
+  left: 0.5rem;
+  width: 2px;
+  border-radius: 1px;
+  background: linear-gradient(180deg, var(--sr-accent), var(--sr-highlight));
+}
+
+.pedal {
+  position: relative;
+  background: var(--sr-surface);
+  color: var(--sr-text);
+  border: 1px solid var(--sr-panel-border);
+  border-left: 4px solid var(--sr-accent);
+  border-radius: 4px;
+  padding: 0.75rem 1rem;
+}
+
+.pedal.has-sweep {
+  border-left-color: var(--sr-highlight);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sr-highlight) 45%, transparent);
+}
+
+.pedal.bypassed {
+  opacity: 0.5;
+  border-left-color: var(--sr-text-dim);
+  filter: grayscale(0.5);
+}
+
+/* Spine connector dot — one per panel, on the line above. Mirrors the same
+   three states as border-left above (default / has-sweep / bypassed) so the
+   dot and the panel's own accent never disagree about a pedal's state. */
+.pedal::before {
+  content: "";
+  position: absolute;
+  top: 1.15rem;
+  left: -1.55rem;
+  width: 0.75rem;
+  height: 0.75rem;
+  border-radius: 50%;
+  background: var(--sr-accent);
+  border: 2px solid var(--sr-highlight);
+  box-shadow: 0 0 0 3px var(--sr-bg);
+  z-index: 1;
+}
+
+.pedal.has-sweep::before {
+  background: var(--sr-highlight);
+}
+
+.pedal.bypassed::before {
+  background: var(--sr-text-dim);
+  border-color: var(--sr-text-dim);
+}
+
+/* A mutating pedal defers its whole run frame (xobpm/CLAUDE.md's fail-closed
+   mutation gate — see run.py / test_safety.py), so it reads as different IN
+   KIND, not just different in content. The .mutating class is set by
+   studio.js from the `mutates` field /api/rack already reports per pedal, so
+   this tracks the live rack rather than any hardcoded name.
+
+   MEASURED 2026-08-25: all seven pedals in build_studio_rack() report
+   mutates=False, so this rule matches nothing on the default rack — that is
+   correct, not dead code. It lights up for harvested racks (galvastron /
+   mangrove / tron-health), where mutating pedals are real. An earlier
+   revision hardcoded #pedal-thermal_washout here on the false premise that
+   it was "the one mutating pedal"; automation.py line 129 sets mutates=False
+   on it like every other built-in. */
+.pedal.mutating::before {
+  background: var(--sr-error);
+  border-color: var(--sr-error-text);
+}
+
+.pedal-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  margin-bottom: 0.6rem;
+}
+
+.pedal-head .name {
+  margin-right: auto;
+}
+
+.bypass-label {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--sr-text-dim);
+  cursor: pointer;
+  user-select: none;
+}
+
+.bypass-toggle {
+  width: 13px;
+  height: 13px;
+  accent-color: var(--sr-error);
+}
+
+.pedal-head .name {
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  font-size: 0.82rem;
+  color: var(--sr-text);
+}
+
+.pedal-head .doc {
+  font-size: 0.72rem;
+  color: var(--sr-text-dim);
+  text-align: right;
+  max-width: 60%;
+}
+
+.knobs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.75rem;
+}
+
+.knob {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.knob-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  color: var(--sr-text-dim);
+}
+
+.knob-label .unit {
+  color: color-mix(in srgb, var(--sr-text-dim) 70%, transparent);
+}
+
+/* ---- rotary --------------------------------------------------------- */
+
+.rotary-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.rotary {
+  --angle: -135deg;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--sr-bg);
+  border: 2px solid var(--sr-accent);
+  position: relative;
+  cursor: grab;
+  flex: none;
+  touch-action: none;
+}
+
+.rotary:active {
+  cursor: grabbing;
+}
+
+.rotary::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  width: 2px;
+  height: 12px;
+  background: var(--sr-highlight);
+  transform-origin: 50% 14px;
+  transform: translateX(-50%) rotate(var(--angle));
+}
+
+.rotary.disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.knob-value {
+  flex: 1;
+  min-width: 0;
+  background: color-mix(in srgb, var(--sr-surface) 88%, var(--sr-bg));
+  border: 1px solid var(--sr-panel-border);
+  border-radius: 3px;
+  padding: 0.3rem 0.4rem;
+  font: inherit;
+  font-size: 0.8rem;
+  color: var(--sr-text);
+}
+
+.knob-value:focus {
+  outline: 2px solid var(--sr-accent-hover);
+  outline-offset: 1px;
+}
+
+.knob-bool {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--sr-accent);
+}
+
+/* ---- transport (chain / frames / output) ---------------------------- */
+
+.transport {
+  background: color-mix(in srgb, var(--sr-bg) 85%, var(--sr-accent));
+  border: 1px solid var(--sr-panel-border);
+  border-radius: 4px;
+  padding: 0.75rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.chain-line {
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font-size: 0.74rem;
+  color: var(--sr-highlight);
+  word-break: break-all;
+}
+
+.frame-meter {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.75rem;
+  color: var(--sr-surface);
+}
+
+.frame-meter .bar {
+  flex: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--sr-surface) 20%, transparent);
+  overflow: hidden;
+}
+
+.frame-meter .bar > span {
+  display: block;
+  height: 100%;
+  background: var(--sr-accent);
+  transition: width 120ms ease-out;
+}
+
+.frame-meter.near-cap .bar > span {
+  background: var(--sr-highlight);
+}
+
+.target-row {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  font-size: 0.75rem;
+}
+
+.run-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  font-size: 0.75rem;
+}
+
+.run-note {
+  flex-basis: 100%;
+  font-style: italic;
+  opacity: 0.75;
+}
+
+.target-label, .run-label {
+  color: var(--sr-text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-weight: 600;
+  min-width: 80px;
+}
+
+.target-strip {
+  display: flex;
+  gap: 2px;
+  background: var(--sr-panel-border);
+  padding: 2px;
+  border-radius: 4px;
+  flex: 1;
+}
+
+.target-btn {
+  flex: 1;
+  background: color-mix(in srgb, var(--sr-surface) 90%, var(--sr-bg));
+  border: none;
+  border-radius: 2px;
+  padding: 0.3rem 0.6rem;
+  font: inherit;
+  font-size: 0.7rem;
+  color: var(--sr-text-dim-ink);
+  cursor: pointer;
+  transition: all 120ms ease-out;
+  text-align: center;
+}
+
+.target-btn:hover {
+  background: var(--sr-surface);
+  color: var(--sr-text);
+}
+
+.target-btn.active {
+  background: var(--sr-accent-ink);
+  color: var(--sr-surface);
+  font-weight: 600;
+  box-shadow: inset 0 1px 2px var(--sr-shadow);
+}
+
+.run-btn {
+  background: var(--sr-accent-ink);
+  color: var(--sr-surface);
+  border: none;
+  border-radius: 3px;
+  padding: 0.3rem 0.8rem;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 120ms ease-out;
+}
+
+.run-btn:hover {
+  background: var(--sr-accent-hover);
+}
+
+.run-btn:active {
+  transform: translateY(1px);
+  filter: brightness(0.9);
+}
+
+.output-pane {
+  background: var(--sunrise-night);
+  color: var(--sr-highlight);
+  border: 1px solid var(--sr-panel-border);
+  border-radius: 3px;
+  padding: 0.6rem 0.7rem;
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font-size: 0.76rem;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.output-pane.is-error {
+  color: var(--sr-error-text);
+}
+
+.status-line {
+  font-size: 0.72rem;
+  color: var(--sr-text-dim);
+}
+
+.stat-label {
+  color: var(--sr-text-dim);
+}
+
+.stat-value {
+  font-weight: 600;
+  color: var(--sr-highlight);
+}
+
+/* ---- timeline visualization ---------------------------------------- */
+
+.timeline-pane {
+  background: var(--sunrise-night);
+  border: 1px solid var(--sr-panel-border);
+  border-radius: 4px;
+  padding: 0.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  color: var(--sr-surface);
+}
+
+.timeline-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.2rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--sr-panel-border) 60%, transparent);
+}
+
+.timeline-stat {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  font-size: 0.75rem;
+}
+
+.timeline-stat .stat-label {
+  color: var(--sr-text-dim);
+  text-transform: uppercase;
+  font-size: 0.65rem;
+  letter-spacing: 0.05em;
+}
+
+.timeline-stat .stat-value {
+  color: var(--sr-highlight);
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font-weight: 600;
+}
+
+.timeline-track-wrap {
+  position: relative;
+  background: color-mix(in srgb, var(--sr-bg) 60%, var(--sr-void));
+  border: 1px solid var(--sr-panel-border);
+  border-radius: 3px;
+  padding: 1.5rem 1rem 1rem;
+  min-height: 110px;
+  overflow-x: auto;
+}
+
+.timeline-ruler {
+  position: relative;
+  height: 20px;
+  margin-bottom: 0.5rem;
+  border-bottom: 1px dashed color-mix(in srgb, var(--sr-panel-border) 80%, transparent);
+}
+
+.timeline-ruler-tick {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  font-size: 0.62rem;
+  color: var(--sr-text-dim);
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+}
+
+.timeline-track {
+  position: relative;
+  height: 60px;
+}
+
+.timeline-baseline {
+  position: absolute;
+  top: 28px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: color-mix(in srgb, var(--sr-panel-border) 80%, transparent);
+}
+
+.timeline-nominal-tick {
+  position: absolute;
+  top: 8px;
+  height: 42px;
+  width: 1px;
+  background: color-mix(in srgb, var(--sr-text-dim) 50%, transparent);
+  border-left: 1px dashed var(--sr-text-dim);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.timeline-lead-connector {
+  position: absolute;
+  top: 26px;
+  height: 6px;
+  background: linear-gradient(90deg, var(--sr-accent), var(--sr-highlight));
+  opacity: 0.7;
+  border-radius: 3px;
+}
+
+.timeline-node {
+  position: absolute;
+  top: 19px;
+  transform: translateX(-50%);
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--sr-accent);
+  border: 2px solid var(--sr-highlight);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--sr-highlight) 60%, transparent);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.6rem;
+  font-weight: 700;
+  color: var(--sunrise-night);
+  transition: transform 120ms ease-out, box-shadow 120ms ease-out;
+  z-index: 2;
+}
+
+.timeline-node:hover,
+.timeline-node.selected {
+  transform: translateX(-50%) scale(1.25);
+  box-shadow: 0 0 12px var(--sr-highlight);
+  background: var(--sr-highlight);
+  z-index: 3;
+}
+
+.timeline-node-tag {
+  position: absolute;
+  top: -16px;
+  font-size: 0.62rem;
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  color: var(--sr-highlight);
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.timeline-table-wrap {
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--sr-panel-border);
+  border-radius: 3px;
+}
+
+.timeline-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font-size: 0.72rem;
+}
+
+.timeline-table th {
+  position: sticky;
+  top: 0;
+  background: color-mix(in srgb, var(--sr-bg) 95%, var(--sr-surface));
+  color: var(--sr-text-dim-pale);
+  text-align: left;
+  padding: 0.4rem 0.6rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  font-size: 0.64rem;
+  letter-spacing: 0.05em;
+  border-bottom: 1px solid var(--sr-panel-border);
+}
+
+.timeline-table td {
+  padding: 0.35rem 0.6rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--sr-panel-border) 40%, transparent);
+  color: var(--sr-surface);
+}
+
+.timeline-table tr:hover {
+  background: color-mix(in srgb, var(--sr-accent) 15%, transparent);
+}
+
+.timeline-table tr.highlighted {
+  background: color-mix(in srgb, var(--sr-highlight) 20%, transparent);
+}
+
+.timeline-badge {
+  display: inline-block;
+  padding: 0.1rem 0.35rem;
+  border-radius: 2px;
+  font-size: 0.62rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.timeline-badge.displaced {
+  background: color-mix(in srgb, var(--sr-accent) 35%, transparent);
+  color: var(--sr-highlight);
+  border: 1px solid var(--sr-accent);
+}
+
+.timeline-badge.grid {
+  background: color-mix(in srgb, var(--sr-text-dim) 20%, transparent);
+  color: var(--sr-text-dim);
+  border: 1px solid color-mix(in srgb, var(--sr-text-dim) 40%, transparent);
+}
+
+.sat-bar-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.sat-bar {
+  width: 40px;
+  height: 4px;
+  background: color-mix(in srgb, var(--sr-surface) 20%, transparent);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.sat-bar-fill {
+  height: 100%;
+  background: var(--sr-accent);
+}

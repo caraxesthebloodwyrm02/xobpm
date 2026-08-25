@@ -20,18 +20,51 @@ Three further bounds on what can run:
 from __future__ import annotations
 
 import importlib
-import os
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, TypedDict
 
 from .board import Board, Frame
 from .emit import actions_for
-from .paths import is_inside_workspace
+from .paths import is_inside_workspace, subprocess_env
 from .pedal import Rack
 
 DEFAULT_TIMEOUT = 120
+
+# Wire-format statuses. Literal keeps the union checkable; the strings
+# themselves stay stable so harvest/galvastron.py and the CLI's stdout
+# continue to see the exact bytes they expect.
+ActionStatus = Literal["ok", "failed", "skipped"]
+FrameStatus = Literal["executed", "deferred", "failed"]
+
+
+class ActionResultDict(TypedDict, total=False):
+    """Wire-format shape of :meth:`ActionResult.to_dict`.
+
+    ``total=False`` matches the existing behaviour — empty strings / None
+    values are skipped, so the dict shape is open. Callers (CLI stdout,
+    ``harvest/galvastron.py``) read these fields by name, so the contract
+    is the keys, not the absence of any of them.
+    """
+
+    pedal: str
+    kind: str
+    status: str
+    detail: str
+    exit_code: int
+    stdout: str
+    stderr: str
+
+
+class FrameResultDict(TypedDict, total=False):
+    """Wire-format shape of :meth:`FrameResult.to_dict`."""
+
+    frame: int
+    label: str
+    status: str
+    reason: str
+    actions: list[ActionResultDict]
 
 
 class RunError(RuntimeError):
@@ -44,14 +77,14 @@ class ActionResult:
 
     pedal: str
     kind: str
-    status: str  # "ok" | "failed" | "skipped"
+    status: ActionStatus
     detail: str = ""
     exit_code: int | None = None
     stdout: str = ""
     stderr: str = ""
 
-    def to_dict(self) -> dict[str, Any]:
-        out: dict[str, Any] = {
+    def to_dict(self) -> ActionResultDict:
+        out: ActionResultDict = {
             "pedal": self.pedal,
             "kind": self.kind,
             "status": self.status,
@@ -73,12 +106,12 @@ class FrameResult:
 
     index: int
     label: str
-    status: str  # "executed" | "deferred" | "failed"
+    status: FrameStatus
     reason: str = ""
     actions: list[ActionResult] = field(default_factory=list)
 
-    def to_dict(self) -> dict[str, Any]:
-        out: dict[str, Any] = {
+    def to_dict(self) -> FrameResultDict:
+        out: FrameResultDict = {
             "frame": self.index,
             "label": self.label,
             "status": self.status,
@@ -91,14 +124,19 @@ class FrameResult:
 
 
 def classify(board: Board, rack: Rack, frame: Frame) -> tuple[bool, str]:
-    """Whether a frame may run, and why not if it may not."""
+    """Whether a frame may run, and why not if it may not.
+
+    Unbound wins over mutating in the reason so a pedal that was never wired
+    reports as ``unbound`` even though its fail-closed verdict is also
+    "mutates" — the operator's fix differs (bind it vs grant read-only).
+    """
     actions = actions_for(board, rack, frame)
-    blocking = [a["pedal"] for a in actions if a["mutates"]]
-    if blocking:
-        return False, f"mutating pedal(s): {', '.join(sorted(set(blocking)))}"
     unbound = [a["pedal"] for a in actions if a["kind"] == "unbound"]
     if unbound:
         return False, f"unbound pedal(s): {', '.join(sorted(set(unbound)))}"
+    blocking = [a["pedal"] for a in actions if a["mutates"]]
+    if blocking:
+        return False, f"mutating pedal(s): {', '.join(sorted(set(blocking)))}"
     return True, ""
 
 
@@ -187,7 +225,7 @@ def _run_action(
         return _run_argv(action, ambient, timeout=timeout)
 
     if kind == "python":
-        return _run_python(action)
+        return _run_python(action, timeout=timeout)
 
     return ActionResult(
         pedal=pedal,
@@ -207,6 +245,19 @@ def _run_argv(
 
     executable = Path(argv[0])
     cwd = action.get("cwd")
+
+    # cwd is just as powerful as the executable itself: a relative
+    # argv[0] resolves against it, and the child process inherits it.
+    # The executable check below assumes cwd is already inside the
+    # workspace, so do this first. Audit §1, secondary gap.
+    if cwd and not is_inside_workspace(Path(cwd)):
+        return ActionResult(
+            pedal=pedal,
+            kind="argv",
+            status="failed",
+            detail=f"refusing to run {argv[0]!r}: cwd resolves outside the workspace",
+        )
+
     if not executable.is_absolute() and cwd:
         executable = Path(cwd) / executable
 
@@ -225,9 +276,7 @@ def _run_argv(
             detail=f"executable not found: {executable}",
         )
 
-    env = dict(os.environ)
-    env.update(ambient)
-    env.update(action.get("env", {}))
+    env = subprocess_env(extra={**ambient, **action.get("env", {})})
 
     try:
         completed = subprocess.run(  # noqa: S603 - argv is a list; shell is never used
@@ -256,7 +305,7 @@ def _run_argv(
     )
 
 
-def _run_python(action: dict[str, Any]) -> ActionResult:
+def _run_python(action: dict[str, Any], *, timeout: int = DEFAULT_TIMEOUT) -> ActionResult:
     call = action["call"]
     target: str = call["target"]
     pedal = action["pedal"]
@@ -293,7 +342,16 @@ def _run_python(action: dict[str, Any]) -> ActionResult:
             pedal=pedal, kind="python", status="failed", detail=f"{target} is not callable"
         )
     try:
-        value = func(**call["kwargs"])
+        import concurrent.futures
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as _ex:
+            fut = _ex.submit(func, **call["kwargs"])
+            try:
+                value = fut.result(timeout=timeout)
+            except concurrent.futures.TimeoutError:
+                return ActionResult(
+                    pedal=pedal, kind="python", status="failed", detail=f"timed out after {timeout}s"
+                )
     except Exception as exc:  # noqa: BLE001 - a harvested callable may raise anything
         return ActionResult(
             pedal=pedal, kind="python", status="failed", detail=f"{type(exc).__name__}: {exc}"

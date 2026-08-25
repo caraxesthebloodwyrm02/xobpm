@@ -1,0 +1,44 @@
+{
+  "PreToolUse": [
+    {
+      "matcher": "Write|Edit",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "/home/cable/series/.claude/hooks/workspace-boundary-check.sh"
+        },
+        {
+          "type": "command",
+          "command": "/home/cable/series/.claude/hooks/money-tripwire.sh"
+        }
+      ]
+    },
+    {
+      "matcher": "Bash",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "/home/cable/series/.claude/hooks/money-tripwire.sh"
+        },
+        {
+          "type": "command",
+          "command": "/home/cable/series/.claude/hooks/privilege-tripwire.sh"
+        },
+        {
+          "type": "command",
+          "command": "/home/cable/series/.claude/hooks/sandbox-guard.sh"
+        }
+      ]
+    }
+  ],
+  "SessionStart": [
+    {
+      "hooks": [
+        {
+          "type": "command",
+          "command": "jq -e '.hooks' /home/cable/series/.claude/settings.json > /dev/null 2>&1 && echo '{\"systemMessage\":\"config-audit: .claude/settings.json hooks OK\"}' || echo '{\"systemMessage\":\"WARNING: .claude/settings.json is missing or has no hooks block — PreToolUse guards are NOT active. Run the config-audit skill.\"}'"
+        }
+      ]
+    }
+  ]
+}

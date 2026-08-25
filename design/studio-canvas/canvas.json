@@ -1,0 +1,38 @@
+{
+  "artboards": [
+    { "file": "Main.dc.html", "x": 0, "y": 0, "w": 900, "h": 1500, "title": "Main — Signal Chain (built)" },
+    { "file": "DirectionB.dc.html", "x": 1000, "y": 0, "w": 980, "h": 620, "title": "Direction B — Console Grid" },
+    { "file": "DirectionC.dc.html", "x": 1000, "y": 740, "w": 980, "h": 460, "title": "Direction C — Timeline-First" }
+  ],
+  "annotations": [
+    {
+      "id": "correction-mutates",
+      "x": 1000,
+      "y": -200,
+      "w": 470,
+      "text": "CORRECTION (measured 2026-08-25). An earlier revision of these artboards flagged thermal_washout with a red MUTATES badge. That was false: automation.py line 129 sets mutates=False on it, and build_studio_rack() reports mutating = none across all 7 pedals. The badge is removed. The shipped studio.css keeps a .pedal.mutating rule, but studio.js now sets that class from the `mutates` field /api/rack already returns per pedal -- so it matches nothing on the default rack (correct) and lights up only for harvested galvastron/mangrove/tron-health racks, where mutating pedals are real."
+    },
+    {
+      "id": "step-interval-binding",
+      "x": 1000,
+      "y": 1240,
+      "w": 470,
+      "text": "Nth-step loop-interval binding is REAL, not new work: placement.py GRID_DIVISIONS ships \"4\" (four-on-the-floor), \"8\"/\"8D\"/\"8T\", \"16\"/\"16D\"/\"16T\" (rapid), \"32\". The placement pedal's division knob is the binding. No \"3/4\" key exists -- not invented."
+    },
+    {
+      "id": "measured-arrangement",
+      "x": 1000,
+      "y": 1450,
+      "w": 470,
+      "text": "MEASURED ARRANGEMENT (scripts/scope_synthesis.py, exit 0). Intro scope resolves to 208 frames (81% of the 256 cap); body scope 32. Division 16 @ 120bpm: step 125ms, 13-step loop 1.625s, step-17 onset 2.000s. The 13/16 loop runs 3 steps short per bar and realigns every 13 bars / 16 repeats / 26.0s -- same principle as placement.DOTTED_CYCLE (3 bars). Reverb tail leads each hit 14.58ms. Envelopes: intro 975/325/244/81ms slow-build-to-fast-sweep; body 81/162/1138/244ms high-attack low-decay sustained."
+    },
+    {
+      "id": "lfo-adsr-concept",
+      "x": 1000,
+      "y": 1720,
+      "w": 470,
+      "text": "FUTURE CONCEPT -- not wired, not shipped. A continuous Hz-rate LFO modulating series_filter cutoffs does not exist in automation.py; every knob today is a static value or a pre-baked sweep across frames. Note AutomationCurve/CurveSweep in placement.py IS a real 4-phase (ADSR-shaped) envelope primitive and is what the measured envelopes above actually use -- but it shapes a frame sequence, not an audio-rate oscillator."
+    }
+  ],
+  "launch": { "view": "canvas" }
+}

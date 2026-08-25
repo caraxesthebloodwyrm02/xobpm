@@ -18,21 +18,32 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.13",
 ]
-# Deliberately empty. xobpm is stdlib-only: tomllib, argparse, subprocess, json, re,
-# dataclasses. Adding a runtime dependency here needs an operator decision.
-dependencies = []
+# Extended runtime dependencies (operator decision 2026-08-25):
+# - numpy: vectorized math for synthesis/spatial intelligence layer (BSD 3-Clause)
+# - fastapi: modern API layer for studio/orchestration (MIT)
+# - pandas: tabular data synthesis in combination with numpy (BSD 3-Clause)
+# - matplotlib: graphical/structural rendering & visual datagraph (PSF/BSD)
+dependencies = [
+    "fastapi>=0.141.1",
+    "matplotlib>=3.11.1",
+    "numpy>=2.0",
+    "pandas>=3.0.5",
+]
 
 [project.scripts]
 xobpm = "xobpm.cli:main"
+xobpm-mcp = "xobpm.local_mcp:main"
 
 [dependency-groups]
 dev = [
     "pytest>=9.0.3",
     "ruff>=0.4.0,<1",
+    "mypy>=1.15.0",
+    "coverage>=7.15.4",
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["xobpm"]
+packages = ["xobpm", "app"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -61,9 +72,15 @@ select = ["B", "E", "F", "I", "S", "UP", "W"]
 ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**/*.py" = ["S101", "S110"]  # Allow assert and try-except-pass in tests
+"tests/**/*.py" = ["S101", "S105", "S106", "S110"]  # Allow assert, mock secrets, and try-except-pass in tests
+"tests/test_flipped_contrast.py" = ["S301", "B017", "S108"]  # pickle round-trip, broad parse-error asserts, inert /tmp fixture path
+"tests/test_phase2_contrast.py" = ["S108"]  # /tmp paths are inert fixture data, never touched on disk
+"tests/test_phase5_workflow_contrast.py" = ["S108"]  # /tmp path is a deliberate not-found probe, never touched on disk
 "xobpm/harvest/*.py" = ["S603"]  # Harvest shells out to catalog binaries; argv is always a list
 "xobpm/run.py" = ["S603"]  # Executor shells out to read-only targets; argv is always a list
+"xobpm/cli.py" = ["S603", "S607"]  # CLI shells out to uv and git; argv is a list, shell is False
+"xobpm/timeout_gate.py" = ["UP047"]  # TypeVar generics: PEP 695 syntax unsupported pre-3.12 style
+"xobpm/spatial.py" = ["S110"]  # try-except in parallel worker: intentional drop of transient errors
 
 [tool.ruff.lint.flake8-bandit]
 check-typed-exception = true

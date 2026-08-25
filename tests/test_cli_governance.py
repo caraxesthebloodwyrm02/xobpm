@@ -21,6 +21,22 @@ class TestCliGovernanceCommands:
         assert "allow_rate" in data
         assert "total_calls" in data
 
+    def test_cli_governance_args(self, capsys: pytest.CaptureFixture[str]) -> None:
+        exit_code = main(["governance", "--json", "--noise-threshold", "0.9", "--max-depth", "8"])
+        assert exit_code == 0
+        captured = capsys.readouterr()
+        data = json.loads(captured.out)
+        assert "allow_rate" in data
+
+    def test_cli_governance_env_vars(self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+        monkeypatch.setenv("XOBPM_NOISE_THRESHOLD", "0.85")
+        monkeypatch.setenv("XOBPM_MAX_DEPTH", "6")
+        exit_code = main(["governance", "--json"])
+        assert exit_code == 0
+        captured = capsys.readouterr()
+        data = json.loads(captured.out)
+        assert "allow_rate" in data
+
     def test_cli_pipewire_failover_and_restore(self, capsys: pytest.CaptureFixture[str]) -> None:
         exit_code_fo = main(["pipewire", "--mode", "failover"])
         assert exit_code_fo == 0

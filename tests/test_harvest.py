@@ -134,16 +134,57 @@ class TestMangrove:
         for name in ("initiate", "quantize", "combine", "render", "complete"):
             assert rack.get(name).knobs == ()
 
-    def test_compliance_baseline_is_hard_marked_mutating(self, registry_entries) -> None:
-        # It writes LICENSE, NOTICE and TERMS_OF_ENGAGEMENT.md to disk.
-        rack = harvest_mangrove(entries=registry_entries)
-        assert rack.get("compliance_baseline").effective_mutates is True
-        assert "compliance_baseline" in KNOWN_MUTATING
+    def test_compliance_baseline_renders_but_never_executes(self, registry_entries) -> None:
+        """``compliance_baseline`` writes LICENSE/NOTICE/TERMS_OF_ENGAGEMENT.md
+        if mangrove ever actually runs the phrase — and xobpm must never let
+        it get that far.
 
-    def test_every_other_phase_is_read_only(self, registry_entries) -> None:
+        Under the new model the verdict is the binding's, and
+        ``PhraseBinding`` is inherently read-only (it just renders a
+        string). The ``KNOWN_MUTATING`` list remains a UI/document
+        hint for the harvest layer — it no longer feeds a runtime check,
+        because there isn't one to feed: xobpm never executes a phrase
+        action. The safety property is that the phrase is rendered
+        but never invoked as a subprocess or python call, which the
+        run-loop's classify() / run_frames() already guarantees.
+        """
         rack = harvest_mangrove(entries=registry_entries)
-        mutating = {n for n, p in rack.pedals.items() if p.effective_mutates}
-        assert mutating == set(KNOWN_MUTATING)
+        # The phrase pedal exists, with the warning preserved in its doc.
+        pedal = rack.get("compliance_baseline")
+        assert pedal.binding is not None
+        assert pedal.binding.kind == "phrase"
+        assert "writes to disk" in pedal.doc
+        # KNOWN_MUTATING remains the operator-facing classification.
+        assert "compliance_baseline" in KNOWN_MUTATING
+        # But every mangrove phase is a phrase, and a phrase is
+        # inherently read-only at the binding level.
+        assert pedal.effective_mutates is False
+        # And the run-loop will not execute the phrase as a subprocess.
+        from xobpm.board import Board
+        from xobpm.run import run_frames
+        board = Board.from_chain("b", "compliance_baseline")
+        results = run_frames(board, rack, board.resolve(rack))
+        # A phrase is rendered to stdout with status="ok"; the verdict
+        # is read-only but the action still runs (rendering is the
+        # whole action). What is not happening: a subprocess call
+        # against mangrove that would write LICENSE/NOTICE/etc.
+        assert results[0].status == "executed"
+        assert results[0].actions[0].kind == "phrase"
+        assert results[0].actions[0].stdout == "compliance_baseline"
+
+    def test_no_mangrove_phase_ever_executes_a_subprocess(self, registry_entries) -> None:
+        """Every mangrove phase is a phrase pedal; a phrase never spawns
+        a subprocess. This is the real safety property the audit cared
+        about — KNOWN_MUTATING was a runtime hint that has been folded
+        into the docstring, because the runtime check is the binding
+        kind, not a list lookup.
+        """
+        rack = harvest_mangrove(entries=registry_entries)
+        for name, pedal in rack.pedals.items():
+            assert pedal.binding is not None, name
+            assert pedal.binding.kind == "phrase", (
+                f"unexpected non-phrase binding for mangrove phase {name!r}"
+            )
 
     def test_phrase_template_reproduces_mangrove_syntax(self) -> None:
         assert phrase_template("initiate", ()) == "initiate"
@@ -226,6 +267,65 @@ class TestAutomationHarvest:
         assert all(p.effective_mutates is False for p in rack.pedals.values())
 
 
+class TestFixtureIntegrity:
+    """Validate that the captured fixture files strictly conform to the expected schemas."""
+
+    def test_galvastron_fixture_schema(self, control_payload) -> None:
+        assert isinstance(control_payload, dict)
+        assert control_payload.get("schema_version") == CONTROL_SCHEMA
+
+        # Check policy block
+        policy = control_payload.get("policy")
+        assert isinstance(policy, dict)
+        for key in ("telemetry", "permissions", "retention", "admin", "request_paths", "autonomy"):
+            assert key in policy
+
+        # Check configuration block
+        config = control_payload.get("configuration")
+        assert isinstance(config, list) and len(config) > 0
+        for entry in config:
+            assert isinstance(entry.get("name"), str) and entry["name"]
+            assert isinstance(entry.get("scope"), str)
+            assert "default" in entry
+
+        # Check surfaces and commands
+        surfaces = control_payload.get("surfaces")
+        assert isinstance(surfaces, list) and len(surfaces) > 0
+        for surface in surfaces:
+            assert isinstance(surface.get("name"), str) and surface["name"]
+            commands = surface.get("commands")
+            assert isinstance(commands, list) and len(commands) > 0
+            for cmd in commands:
+                assert isinstance(cmd.get("name"), str) and cmd["name"]
+                assert isinstance(cmd.get("request_path"), str) and cmd["request_path"]
+                assert isinstance(cmd.get("access"), str)
+                assert isinstance(cmd.get("mutation"), bool)
+                assert isinstance(cmd.get("output"), str)
+
+    def test_mangrove_fixture_schema(self, registry_entries) -> None:
+        assert isinstance(registry_entries, list)
+        assert len(registry_entries) == 13, "mangrove phase registry must have exactly 13 phases"
+
+        for entry in registry_entries:
+            assert isinstance(entry.get("name"), str) and entry["name"]
+            assert isinstance(entry.get("module"), str) and entry["module"]
+            assert isinstance(entry.get("handler"), str) and entry["handler"]
+            assert isinstance(entry.get("doc"), str)
+
+            sig = entry.get("signature")
+            assert sig is None or isinstance(sig, dict)
+            if isinstance(sig, dict):
+                for param_name, param_type in sig.items():
+                    assert isinstance(param_name, str)
+                    assert isinstance(param_type, str)
+
+            param_map = entry.get("param_map")
+            assert isinstance(param_map, list)
+            if isinstance(sig, dict):
+                for p in param_map:
+                    assert p in sig, f"param_map item {p} must exist in signature {sig}"
+
+
 @pytest.mark.skipif(
     not (galvastron_root() / "bin" / "galvastron").exists(),
     reason="galvastron not built; run `make build` to exercise the live catalog",
@@ -244,3 +344,4 @@ def test_live_mangrove_matches_the_fixture_shape(registry_entries) -> None:
     live = harvest_mangrove()
     fixture = harvest_mangrove(entries=registry_entries)
     assert set(live.names()) == set(fixture.names())
+

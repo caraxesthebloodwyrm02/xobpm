@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>xobpm Studio</title>
+<link rel="stylesheet" href="studio.css">
+</head>
+<body>
+<header>
+  <h1>xobpm Studio</h1>
+  <p>Every knob below is read from <code>GET /api/rack</code>; every line of output below the
+     chain came back from <code>emit()</code> in Python. Nothing here is a copy.</p>
+</header>
+
+<main>
+  <div class="target-row" id="presetRow">
+    <label for="presetSelect">load preset</label>
+    <select id="presetSelect">
+      <option value="" selected>— hand-tune —</option>
+    </select>
+    <span class="status-line" id="presetStatusLine"></span>
+  </div>
+
+  <div id="panels" aria-live="off">
+    <p class="status-line" id="loadingNotice">Loading rack from /api/rack…</p>
+  </div>
+
+  <div class="transport">
+    <div class="chain-line" id="chainLine">(chain will appear here)</div>
+
+    <div class="frame-meter" id="frameMeter">
+      <span id="frameCountText">0 / 256 frames</span>
+      <span class="bar"><span id="frameBar" style="width:0%"></span></span>
+    </div>
+
+    <div class="target-row">
+      <span class="target-label">emit target</span>
+      <div class="target-strip" id="targetStrip">
+        <!-- Target buttons rendered by studio.js -->
+      </div>
+      <span class="status-line" id="statusLine"></span>
+    </div>
+
+    <div class="run-row">
+      <button id="runButton" class="run-btn">Run Frames</button>
+      <span class="status-line" id="runStatusLine"></span>
+      <span class="status-line run-note">This rack's pedals are all read-only, so Run
+        executes every frame. A rack with a mutating pedal would show
+        <strong>DEFERRED</strong> here instead — see xobpm/CLAUDE.md's fail-closed
+        mutation gate.</span>
+    </div>
+
+    <pre class="output-pane" id="outputPane">(no output yet)</pre>
+    <div class="timeline-pane" id="timelinePane" style="display: none;"></div>
+  </div>
+</main>
+
+<script src="studio.js"></script>
+</body>
+</html>

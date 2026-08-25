@@ -1,0 +1,12 @@
+rig = "easymix"
+doc = "Custom EasyEffects fine-tuning presets — intro/body scope pair with adaptive stack. Emit with target=easyeffects; a plugin whose source pedal is absent is bypassed rather than dropped, so every frame ships the same document shape."
+
+[[board]]
+name = "easymix-intro"
+chain = "series_filter:hpf_cutoff=20^400@13,lpf_cutoff=20000,resonance_q=0.707,bandpass_active=false/thermal_washout:washout_active=false,solar_elevation=-8,thermal_radiance=0/spatial:radius=25^800@4,stereo_width=1.0~2.0@2,sensitivity=0.95,decay_lambda=1200/crossover:split_freq=120,low_width=1.0,high_width=1.0~2.5@2/reverb_shimmer:wet_dry=0.35,decay=2.8,shimmer=0.3,damping=16000"
+doc = "Intro scope. Exponential hpf climb 20→400Hz across a 13-step loop, spatial radius sweep 25→800m parallel to a widening stereo field; reverb wet held at 0.35 with a 2.8s tail. 208 frames (81% of the 256 cap)."
+
+[[board]]
+name = "easymix-body"
+chain = "series_filter:hpf_cutoff=400^20@8,lpf_cutoff=20000,resonance_q=0.707,bandpass_active=false/thermal_washout:washout_active=false,solar_elevation=-8,thermal_radiance=0/spatial:radius=800,stereo_width=2.0,sensitivity=0.95,decay_lambda=1200/crossover:split_freq=120,low_width=1.0,high_width=2.5/reverb_shimmer:wet_dry=0.55~0.15@4,decay=6.0,shimmer=0.6,damping=16000"
+doc = "Body scope from step 17. Hpf falls back to floor 400→20Hz, spatial frozen at intro's expanded state, reverb decay stretched to 6s with wet decaying 0.55→0.15 across 4 frames. 32 frames."

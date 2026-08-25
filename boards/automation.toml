@@ -8,7 +8,7 @@ doc = "Autonomous Sunrise Thermal Washout: plunges LPF from 20kHz down to 800Hz 
 
 [[board]]
 name = "spatial-expansion"
-chain = "spatial:radius=25^5000@8,stereo_width=1.0~2.5@8/crossover:split_freq=120,low_width=1.0,high_width=1.0~2.5@4"
+chain = "spatial:radius=25^8000@8,stereo_width=1.0~2.5@8/crossover:split_freq=120,low_width=1.0,high_width=1.0~2.5@4"
 doc = "Macro Horizon Spatial Expansion: widens stereo field to 2.5x while locking sub-bass (<= 120Hz) to 1.0x mono punch."
 
 [[board]]

@@ -2,7 +2,16 @@
 
 The workspace root is found by walking up from this file for a directory that
 holds both ``CLAUDE.md`` and ``code/project/repo`` — the two markers that
-identify this tree. ``XOBPM_WORKSPACE`` overrides the search.
+identify this tree. A fallback branch accepts a directory that holds
+``pyproject.toml`` or ``CLAUDE.md`` alone, for standalone clones.
+
+Note:
+    The ``XOBPM_WORKSPACE`` (and ``SERIES_WORKSPACE_ROOT``) env-override
+    branches were removed in 2026-08-25 to close the Bypass B finding in
+    ``docs/consent-hierarchy-audit-2026-08-25.md``. The env var was a
+    primitive: setting it to a filesystem root made
+    ``is_inside_workspace()`` return ``True`` for every path on the host.
+    The walk-up is now the only resolver.
 
 Nothing here asserts a path exists. Callers check, because the canonical volume
 this workspace projects from is removable and its state changes between sessions.
@@ -10,11 +19,10 @@ this workspace projects from is removable and its state changes between sessions
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Final
 
-WORKSPACE_ENV: Final[str] = "XOBPM_WORKSPACE"
+from .env import clean_subprocess_env
 
 _MARKERS: Final[tuple[str, ...]] = ("CLAUDE.md", "code/project/repo")
 
@@ -24,21 +32,27 @@ class WorkspaceError(RuntimeError):
 
 
 def workspace_root() -> Path:
-    """Resolve the workspace root, or raise with what was tried."""
-    override = os.environ.get(WORKSPACE_ENV)
-    if override:
-        root = Path(override).expanduser().resolve()
-        if not root.is_dir():
-            raise WorkspaceError(f"{WORKSPACE_ENV}={override} is not a directory")
-        return root
+    """Resolve the workspace root, or raise with what was tried.
 
+    The env-override branch (XOBPM_WORKSPACE, SERIES_WORKSPACE_ROOT) was
+    removed; see the module docstring. To harvest against a sibling
+    package, the package must be checked out at
+    ``code/project/repo/<name>`` under a root holding the markers.
+    """
     here = Path(__file__).resolve()
     for candidate in here.parents:
         if all((candidate / marker).exists() for marker in _MARKERS):
             return candidate
+
+    # Fallback for standalone clones where code/project/repo parent structure is absent
+    for candidate in here.parents:
+        if (candidate / "pyproject.toml").exists() or (candidate / "CLAUDE.md").exists():
+            return candidate
+
     raise WorkspaceError(
         f"could not locate the workspace root above {here} "
-        f"(looked for {' and '.join(_MARKERS)}); set {WORKSPACE_ENV} to point at it"
+        f"(looked for {' and '.join(_MARKERS)} or for a parent holding "
+        f"pyproject.toml or CLAUDE.md)"
     )
 
 
@@ -64,6 +78,16 @@ def mangrove_python() -> Path:
     distribution. A subprocess keeps that contained.
     """
     return mangrove_root() / ".venv" / "bin" / "python"
+
+
+def subprocess_env(*, extra: dict[str, str] | None = None) -> dict[str, str]:
+    """Build a clean environment dict for subprocess calls.
+
+    Standard pattern: copy the current environment, strip ``VIRTUAL_ENV`` so
+    that child processes (``uv``, other packages' interpreters) do not inherit
+    a venv that is not theirs, and merge any caller-supplied overrides.
+    """
+    return clean_subprocess_env(extra=extra)
 
 
 def is_inside_workspace(path: Path) -> bool:

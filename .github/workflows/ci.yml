@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, codex/cloud]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify (Python 3.13)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      XOBPM_WORKSPACE: ${{ github.workspace }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install locked development environment
+        run: uv sync --locked --group dev
+
+      - name: Run tests
+        run: uv run python -m pytest -q
+
+      - name: Lint
+        run: uv run ruff check .
+
+      - name: Build distributable artifacts
+        run: uv build --wheel --sdist --out-dir dist
+
+      - name: Retain build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: xobpm-distributions
+          path: dist/
+          if-no-files-found: error

@@ -11,6 +11,7 @@ This module formalises live session telemetry into modular parameter groups:
 from __future__ import annotations
 
 import math
+import threading
 import time
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -125,24 +126,53 @@ class LiveSession:
     health: SessionHealthParams = field(default_factory=SessionHealthParams)
     routing: NetworkRoutingParams = field(default_factory=NetworkRoutingParams)
     history_events: list[dict[str, Any]] = field(default_factory=list)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
+
+    # Keep unbounded growth from leaking long-running `serve`
+    HISTORY_MAX: int = 500
+
+    def __getstate__(self) -> dict[str, Any]:
+        state = self.__dict__.copy()
+        # Lock is not picklable — recreate on unpickle
+        state["_lock"] = None
+        return state
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        state["_lock"] = threading.Lock()
+        self.__dict__.update(state)
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> LiveSession:
+        import copy
+
+        # Copy without lock, then assign fresh lock
+        state = copy.deepcopy({k: v for k, v in self.__dict__.items() if k != "_lock"}, memo)
+        obj = LiveSession.__new__(LiveSession)
+        obj.__dict__.update(state)
+        obj._lock = threading.Lock()
+        return obj
 
     def modulate_health(self, delta_health: float, delta_trust: float, reason: str = "") -> dict[str, Any]:
         """Modulates session health/trust and executes 'Create Space' & safe-routing automation."""
-        # Clamp metrics
-        self.health.health = round(max(0.0, min(1.0, self.health.health + delta_health)), 4)
-        self.health.trust = round(max(0.0, min(1.0, self.health.trust + delta_trust)), 4)
-        self.health.last_heartbeat = time.time()
+        with self._lock:
+            # Clamp metrics
+            self.health.health = round(max(0.0, min(1.0, self.health.health + delta_health)), 4)
+            self.health.trust = round(max(0.0, min(1.0, self.health.trust + delta_trust)), 4)
+            self.health.last_heartbeat = time.time()
 
-        if delta_health < 0 or delta_trust < 0:
-            self.health.consecutive_errors += 1
-        else:
-            self.health.consecutive_errors = max(0, self.health.consecutive_errors - 1)
+            if delta_health < 0 or delta_trust < 0:
+                self.health.consecutive_errors += 1
+            else:
+                self.health.consecutive_errors = max(0, self.health.consecutive_errors - 1)
 
-        # Trigger dynamic automation feature: Space Creation & Exponential Backoff
-        automation_report = self._apply_dynamic_space_creation_policy(reason)
-        return automation_report
+            # Trigger dynamic automation (expects lock held; mutates routing/dsp/history)
+            return self._apply_dynamic_space_creation_policy_locked(reason)
 
     def _apply_dynamic_space_creation_policy(self, reason: str = "") -> dict[str, Any]:
+        """Public wrapper — acquires lock then delegates to locked implementation."""
+        with self._lock:
+            return self._apply_dynamic_space_creation_policy_locked(reason)
+
+    def _apply_dynamic_space_creation_policy_locked(self, reason: str = "") -> dict[str, Any]:
         """Dynamic policy: When losing health/trust, embed the reverb chain into rate-limit
 
         and exponential backoff parameters to 'create space' then safely route the session.
@@ -184,8 +214,8 @@ class LiveSession:
         self.dsp.ducking_db = round(-6.0 - (stress * 18.0), 1)
         self.dsp.delay_wet = min(0.65, round(0.10 + 0.45 * stress, 3))
 
-        # Spatial Radius: Expand acoustic horizon to symbolize buffering buffer space
-        self.dsp.radius = min(10000.0, round(2500.0 * (1.0 + 3.0 * stress), 1))
+        # Spatial Radius: Expand acoustic horizon to symbolize buffering buffer space (extended 15km)
+        self.dsp.radius = min(15000.0, round(2500.0 * (1.0 + 3.0 * stress), 1))
         self.dsp.stereo_width = min(2.8, round(1.85 + 0.80 * stress, 2))
 
         # 3. Safe Route Transition / Circuit Breaker
@@ -237,11 +267,44 @@ class LiveSession:
             "chain_dsl": self.dsp.to_chain_dsl(),
         }
         self.history_events.append(event)
+        # Bound growth for long-running `serve`
+        if len(self.history_events) > self.HISTORY_MAX:
+            # keep most recent HISTORY_MAX entries
+            self.history_events = self.history_events[-self.HISTORY_MAX :]
         return event
 
     def recover_session(self, step_boost: float = 0.25) -> dict[str, Any]:
         """Recovers session health/trust towards 1.0, restoring direct routing and tight DSP."""
         return self.modulate_health(delta_health=step_boost, delta_trust=step_boost, reason="RECOVERY_PULSE")
+
+    def to_dict(self) -> dict[str, Any]:
+        """Returns a JSON-serializable dictionary representation of the session."""
+        stress = 1.0 - min(self.health.health, self.health.trust)
+        return {
+            "session_id": self.session_id,
+            "gauges": {
+                "health": round(self.health.health, 3),
+                "trust": round(self.health.trust, 3),
+                "stress": round(stress, 3),
+                "latency_ms": self.health.latency_ms,
+                "consecutive_errors": self.health.consecutive_errors,
+            },
+            "routing": {
+                "circuit_state": self.routing.circuit_state.value,
+                "active_route": self.routing.active_route,
+                "primary_route": self.routing.primary_route,
+                "fallback_route": self.routing.fallback_route,
+                "crossfader": self.routing.crossfader,
+                "rate_limit_rps": self.routing.current_rate_limit_rps,
+                "backoff_delay_s": self.routing.current_backoff_delay_s,
+            },
+            "dsp_space": {
+                "reverb_wet": self.dsp.reverb_wet,
+                "reverb_decay_s": self.dsp.reverb_decay,
+                "reverb_shimmer": self.dsp.reverb_shimmer,
+            },
+            "history_events": self.history_events,
+        }
 
 
 def create_live_session(session_id: str = "live-master-01") -> LiveSession:
