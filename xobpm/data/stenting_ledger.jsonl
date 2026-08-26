@@ -1,0 +1,2 @@
+{"process_name": "STENTING", "process_id": "16027/26", "numeric_ids": [6131974,52,54,59], "duration_s": 2.58, "flags": ["R","coro HDR","A"], "settings": {"cm":20,"kV":81,"mA":728,"D":169,"RAQ":28,"CAUD":23}, "scope": "historic", "timestamp": "2026-08-26T06:23:21Z"}
+{"process_name": "LEFT_HOOKS", "process_id": "AXION_artis_VD11B_150319", "numeric_ids": [150319, 1848, 2047], "duration_s": 0.0, "flags": ["HFS", "coom///////", "WC"], "settings": {"cm": 0, "kV": 0, "mA": 0, "D": 0, "RAQ": 0, "CAUD": 0}, "scope": "historic", "timestamp": "2026-08-26T06:23:33Z"}

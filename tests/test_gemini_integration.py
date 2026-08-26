@@ -15,7 +15,8 @@ class TestGeminiInteractionsBridge:
     def test_function_declarations_conformance(self) -> None:
         bridge = GeminiInteractionsBridge()
         declarations = bridge.get_function_declarations()
-        assert len(declarations) == 6
+        assert len(declarations) == len(bridge.mcp.get_tool_definitions())
+        assert len({d["name"] for d in declarations}) == len(declarations)
         names = {d["name"] for d in declarations}
         assert "apparat_classify_call" in names
         assert "apparat_execute_pipeline" in names

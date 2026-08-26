@@ -172,6 +172,8 @@ def test_mcp_server_comprehensive_methods():
     tools = res["result"]["tools"]
     tool_names = {t["name"] for t in tools}
     assert "apparat_classify_call" in tool_names
+    assert "apparat_temporal_context" in tool_names
+    assert "apparat_named_call" in tool_names
     assert "apparat_execute_pipeline" in tool_names
 
     # 5. Tools call: apparat_classify_call

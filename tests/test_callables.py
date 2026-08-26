@@ -184,6 +184,8 @@ def test_callable_outside_the_workspace_is_refused():
 
     action_builtin = results_builtin[0].actions[0]
     assert action_builtin.status == "failed"
+    # math is a built-in module (no __file__), so run.py:329's more specific
+    # branch fires, not the generic "outside the workspace" one at :336.
     assert "outside the workspace" in action_builtin.detail or "built-in or namespace package" in action_builtin.detail
 
     # Standard library / external module with __file__ outside workspace

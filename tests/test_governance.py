@@ -101,13 +101,15 @@ class TestApparatWiringAndMCP:
     def test_mcp_tool_definitions_and_dispatch(self) -> None:
         mcp = XobpmMcpServer()
         tools = mcp.get_tool_definitions()
-        assert len(tools) == 6
+        assert len(tools) == 12
         names = {t["name"] for t in tools}
         assert "apparat_classify_call" in names
         assert "apparat_execute_pipeline" in names
         assert "apparat_hitl_decision" in names
         assert "apparat_rollback" in names
         assert "apparat_governance_matrix" in names
+        assert "apparat_temporal_context" in names
+        assert "apparat_named_call" in names
         assert "xobpm_resolve_intent" in names
 
         # Classify tool call

@@ -39,6 +39,7 @@ from . import (
 from ._version import __version__
 from .api import HttpRequest, HttpResponse, XobpmApiServer, run_api_server
 from .apparat_bridge import ApparatExecutionReport, ApparatPhase, ApparatWiringEngine
+from .argv_semantic_index import ArgvSemanticIndexer, ParsedArgvToken, SemanticCandidate
 from .automation import (
     AutomationController,
     AutomationFrame,
@@ -69,6 +70,7 @@ from .board import DEFAULT_MAX_FRAMES, Board, BoardError, Frame
 from .callables import FX_SOURCE, FxError, dotted_target, executable_report, fx_pedal
 from .chain import ChainError, Step, parse_chain, parse_step, render_chain
 from .constraint_harness import ConstraintHarness, DataSynthesisResult, ParityResult
+from .customclass import CustomClass, MythosClass
 from .datagraph import (
     SynthesizedFrame,
     VisualDatagraph,
@@ -101,10 +103,23 @@ from .guardrails import (
 )
 from .knob import Knob, KnobError, KnobRangeError, KnobTypeError
 from .mcp_server import XobpmMcpServer
+from .modulation import ModulationWindow, cruise_function
 from .patch import PatchError, Rig, load_rack, load_rig, save_rack, save_rig
 from .pedal import Pedal, PedalError, Rack
 from .resolver import IntentResolutionPlan, IntentResolver, ResolverError, resolve_intent
 from .run import FrameResult, classify, run_frames
+from .runtime_intel import (
+    NUDGE,
+    TemporalContext,
+    TemporalEvent,
+    contextualize,
+    grounded_insight,
+    infer_runtime_signal,
+    interpret_env_call,
+    named_call,
+    session_events_to_temporal,
+)
+from .security import canonical_payload, sign_payload, verify_signature
 from .session import (
     AudioDSPParams,
     CircuitState,
@@ -155,7 +170,9 @@ __all__ = [
     "KnobTypeError",
     "LinearSweep",
     "LiveSession",
+    "ModulationWindow",
     "NetworkRoutingParams",
+    "NUDGE",
     "PatchError",
     "PatternClassifier",
     "Pedal",
@@ -174,6 +191,8 @@ __all__ = [
     "Step",
     "Sweep",
     "SweepError",
+    "TemporalContext",
+    "TemporalEvent",
     "WaveSweep",
     "XobpmApiServer",
     "XobpmMcpServer",
@@ -187,6 +206,12 @@ __all__ = [
     "build_sunrise_washout_board",
     "classify",
     "create_live_session",
+    "contextualize",
+    "canonical_payload",
+    "cruise_function",
+    "grounded_insight",
+    "infer_runtime_signal",
+    "interpret_env_call",
     "dotted_target",
     "emit",
     "executable_report",
@@ -200,12 +225,15 @@ __all__ = [
     "make_reverb_pedal",
     "make_spatial_pedal",
     "make_thermal_washout_pedal",
+    "named_call",
+    "session_events_to_temporal",
     "parse_chain",
     "parse_step",
     "render_chain",
     "resolve_intent",
     "run_api_server",
     "run_frames",
+    "sign_payload",
     "run_pipeline_workflow",
     "save_rack",
     "save_rig",
@@ -219,6 +247,11 @@ __all__ = [
     "fastapi_app",
     "SynthesizedFrame",
     "VisualDatagraph",
+    "ArgvSemanticIndexer",
+    "ParsedArgvToken",
+    "SemanticCandidate",
+    "CustomClass",
+    "MythosClass",
     "ConstraintHarness",
     "ParityResult",
     "DataSynthesisResult",
@@ -243,4 +276,5 @@ __all__ = [
     "validate_command_safety",
     "validate_metric_records",
     "redact_sensitive_content",
+    "verify_signature",
 ]

@@ -248,17 +248,19 @@ class TestTronHealth:
 
 
 class TestAutomationHarvest:
-    def test_harvests_all_six_dsp_pedals(self) -> None:
+    def test_harvests_all_dsp_pedals(self) -> None:
         from xobpm.harvest import harvest_automation
         rack = harvest_automation()
-        assert len(rack.pedals) == 6
+        assert len(rack.pedals) == 8
         assert set(rack.names()) == {
             "crossover",
+            "parallel_limiter",
             "ping_pong_delay",
             "reverb_shimmer",
             "series_filter",
             "spatial",
             "thermal_washout",
+            "transient_compressor",
         }
 
     def test_all_automation_pedals_are_read_only(self) -> None:

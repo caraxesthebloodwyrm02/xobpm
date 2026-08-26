@@ -93,6 +93,10 @@ other; treat the core as the stable contract:
 | `callables.py` | `fx()` — custom Python callables as pedals. **Depends on `build_automation_rack()`'s exact shape.** |
 | `workflow_adapter.py` / `workflow_engine.py` | `xobpm workflow` topology checks. `workflow_engine` is in-package stdlib-only — it replaced a relative-path shellout that reached outside the package. |
 | `gemini_bridge.py` | Gemini live-API integration. |
+| `runtime_intel.py` | Advisory reads served over MCP: `contextualize`, `grounded_insight`, `infer_runtime_signal`, `interpret_env_call`. All return `executable: False`. |
+| `modulation.py` | Native modulation shapes, including the `cruise` tail-FX planner. |
+| `security.py` | HMAC payload signatures for MCP requests. |
+| `mcp_stdio.py` | JSON-RPC 2.0 stdio transport. Entry point for `.mcp.json`. |
 
 The two rack builders are **not interchangeable**:
 
@@ -170,12 +174,233 @@ commit.
 - `compliance_baseline` is in `KNOWN_MUTATING` because it writes LICENSE, NOTICE and
   TERMS_OF_ENGAGEMENT.md.
 
-**tron-health** (`harvest/tronhealth.py`):
-- **Six** probes, not five. The sixth is `sites`.
-- Bands are assigned by **registration index**: 0-2 low, 3 mid, 4 high, 5+ mid. Inserting
-  a probe in the first five silently re-bands the others.
-- `eq.go`'s header comment says HI defaults to 0; the code sets **96**. The code is the
-  authority.
+**tron-health** (`harvest/tronhealth.py`)
+- Six probes, not the five the package docs claim. The sixth is `sites`.
+- Bands are assigned by **registration index**: 0-2 low, 3 mid, 4 high, 5+ mid.
+  Inserting a probe in the first five silently re-bands the others.
+- `eq.go`'s header comment says HI defaults to 0; the code sets **96**. The code
+  is the authority. `EQ_DEFAULTS` matches the code.
+
+## The MCP surface — the facts a caller needs
+
+Measured by driving all 12 tools end to end on 2026-08-25, not read from the
+schemas. The schemas are advisory: **`handle_tool_call` performs no
+`inputSchema` validation** — there is no validator in `mcp_server.py`. Every
+guarantee below is enforced in Python or not at all.
+
+**Trust is checked before danger, and gates read-only calls too.**
+`DEFAULT_TRUSTED_SOURCES` is three entries (`operator://console`,
+`node://edge-audio-ingress-01`, `apparat://sisa`) plus the
+`TRUSTED_SOURCE_PREFIXES` family (`gemini://`). An unrecognised `source_id` is
+routed to HITL **even when `mutating=False`** — `governance.py`'s
+`elif not is_trusted:`, asserted by
+`tests/test_error_handling_and_debug.py::test_untrusted_source_forces_hitl`.
+
+This is deliberate, and it is the same fail-closed shape as the mutation
+invariant one axis over. `source_id` is a self-asserted string with no
+authentication anywhere in `classify()`, and a read returns live DSP state,
+session health, trust, circuit state and the last 10 audit entries. *"Read-only"
+bounds the write, not the disclosure.* **Widening the trust list — or moving that
+branch behind `if mutating` — removes a safety property.** Use
+`operator://console` rather than making a demo green.
+
+Note also that `XOBPM_NOISE_THRESHOLD` and `XOBPM_MAX_DEPTH` are
+env-overridable but the trust list deliberately is not. An env var that widens
+trust is a privilege-escalation vector; do not add one for symmetry.
+
+**Approving a HITL call does not resume the halted pipeline.** `approve_hitl`
+pops the queue entry and appends a reason — nothing more. The caller must
+re-issue `apparat_execute_pipeline` itself. This is the single most surprising
+fact on this surface and appears nowhere in the code as even a comment.
+
+**A gated pipeline stops after `initiate` with `output_frames == []`.** That is
+the gate working, not a failure. Anything downstream that expects frames must
+handle the empty case — `grounded_insight` raises on an empty `input_values`.
+
+**Temporal comparability is stricter than it looks.** `contextualize` matches on
+`kind` **and** `source` (and `circuit_state` when the current event carries
+one), then needs **two or more** parallels before confidence rises above `0.0`.
+A returned `0.0` means *no evidence*, not *weak evidence* — read
+`comparable_count` and `basis_kind` (`insufficient` / `agreeing` / `mixed`) to
+tell them apart. Do not infer the case from the confidence constants.
+Every event in both `current` and `history` **requires `event_id`, `kind` and
+`source`**; the rejection names the offending slot (`history[3]`).
+
+**Rollback tokens are single-use.** A spent or unknown token returns
+`{"status": "ERROR", ...}` — never `null`. A successful rollback also rewrites
+shared `session.dsp`, so `active_chain_dsl` changes for every later call.
+
+**Ledger state is in-process, per-server-lifetime, and there is no reset tool.**
+`call_history`, `snapshots`, `pending_hitl_queue` and the three counters
+accumulate for the life of the stdio child. Consequences: absolute metric
+assertions are single-shot (a first-traffic `hitl_rate: 1.0` is meaningless
+later), `pending_hitl_tasks` never decreases on its own, and **a single
+`DENY_UNSAFE` permanently decays `session.health`/`trust` by `-0.25`/`-0.35`**.
+Since `grounded_insight` confidence is `min(health, trust)`, one denial lowers
+every later confidence on that server. Assert deltas, not absolutes; restart the
+child when you need a clean ledger.
+
+> A reset tool was considered and rejected. A state-clearing tool on a
+> governance surface hands any caller a way to erase the audit trail and drain
+> the pending HITL queue without a decision.
+
+## Testing
+
+```bash
+unset VIRTUAL_ENV && export UV_CACHE_DIR=/tmp/claude-1000/uvcache   # uv cannot write ~/.cache/uv under the sandbox
+export XOBPM_WORKSPACE=/home/cable/projects/binbags                 # REQUIRED here — see below
+unset VIRTUAL_ENV && uv sync --group dev
+
+unset VIRTUAL_ENV && uv run python -m pytest -q
+unset VIRTUAL_ENV && uv run ruff check .
+```
+
+> **`XOBPM_WORKSPACE` is mandatory in this checkout, and omitting it looks like a
+> broken test suite.** `paths.workspace_root()` walks upward for the markers
+> `CLAUDE.md` **and** `code/project/repo`, and `paths.repo()` then joins
+> `code/project/repo/<name>`. This tree is laid out as `code/base/repos/`, so the
+> walk never matches and raises `WorkspaceError`. That single failure aborts
+> collection of `tests/test_harvest.py` and takes the whole suite down with it —
+> plus four unrelated-looking failures in `test_callables`, `test_safety` and
+> `test_coverage_boost`. All five have one cause. Measured 2026-08-25: bare
+> `pytest` reports `4 failed, 421 passed` with a collection error; with the
+> variable set, **459 passed**.
+>
+> This is the documented "one test file can abort a whole suite's collection"
+> gotcha, live again. Set the variable before concluding anything is broken.
+
+`uv run python -m pytest` is the documented form because it ignores the console
+script's baked-in shebang, which has drifted elsewhere in this tree. In *this*
+package `uv run pytest` also works — the shebang is correct.
+
+### Baseline — measured 2026-08-25
+
+**This is the one baseline for the package.** `AGENTS.md` used to carry a second,
+different number; it now points here. One number, one place.
+
+| Check | Result |
+| --- | --- |
+| `pytest` full suite (with `XOBPM_WORKSPACE` set) | **459 passed, 5 skipped, 0 failed** |
+| `ruff check .` | **clean — All checks passed** |
+
+The previous entry claimed 278 and `AGENTS.md` claimed 183; both predated the
+runtime/governance modules and neither was reachable without `XOBPM_WORKSPACE`.
+Ruff had drifted to 7 errors (`W292` ×4, `I001` ×2, `B905`) — all in the newer
+untracked modules — and is clean again as of this measurement.
+
+Both re-run after every change below. The suite collects whole — the three
+`--ignore=` flags older revisions required are obsolete, since the `asyncio`
+marker is now registered in `[tool.pytest.ini_options]` (which resolved it
+without taking on `pytest-asyncio`, so `dependencies = []` still holds).
+
+#### What the 2026-08-16 revision of this file got wrong
+
+It stated the suite was green (**"All passed, 0 failed, 0 errors"**) and then
+listed **6 failures** immediately below. Both were stale, and the failure list
+was wrong in substance: measured on 2026-08-17 the real set was five different
+tests, and only `test_toml_preset_boards_dsl_conformity` overlapped. The
+`test_cli_governance`, `test_emit` and `test_gemini_integration` failures were
+already fixed; the `'Rack' object has no attribute 'bind_chain'` narrative no
+longer applied at all.
+
+**Four of the five real failures lived in `tests/test_error_handling_and_debug.py`
+— one of the three files that used to abort collection.** They had never run.
+Expect this whenever a collection-abort is repaired: the failure count goes *up*
+first, and that is the instrument working, not a regression.
+
+#### The five causes, and how they were resolved
+
+1. **Two preset boards exceeded `DEFAULT_MAX_FRAMES`** — `spatial-expansion` at
+   512, `massano-transition` at 4096. The guard was correct; the presets were
+   not. Narrowed (see below).
+2. **`test_sweep_step_limit_exceeded`** asserted the phrase `"exceeds limit"`,
+   which `BoardError` no longer uses. It now asserts the frame count and the
+   contributing axes, i.e. what the refuse-don't-truncate invariant actually
+   promises.
+3. **Two waveform tests assumed a linear ramp reaching `hi`.** `WaveSweep`
+   samples *one period, exclusive of the repeat* — its docstring and inline
+   comment both say so. The tests were corrected, not the code.
+4. **`test_unknown_pedal_resolution`** expected `BoardError`; resolution is a
+   `Rack` concern and raises `PedalError`. The adjacent
+   `test_unknown_knob_resolution` already used `PedalError` for the same layer.
+   They are sibling `ValueError`s, not parent/child.
+5. **`test_standard_interface_dsl_parsing_and_binding`** compared bound values
+   to floats. `parse_chain` deliberately returns scalars as strings — *"the knob
+   they land on decides their type"* — and binding does not coerce; `Knob.coerce`
+   does. The test now goes through the knob.
+
+Note the shape of 2–5: **four of five were tests contradicting their own
+module's documented semantics.** When a test here disagrees with a docstring,
+read the docstring first.
+
+#### Preset boards are defined twice and must agree
+
+Each preset exists in `xobpm/automation.py` *and* `boards/automation.toml`.
+They had silently diverged in two ways: the TOML used linear sweeps (`~`) where
+the builders used exponential (`^`), so same-named boards produced different
+value sets; and both builders applied one uniform `steps` to every axis, so
+calling them with defaults resolved past the cap and raised — while the TOML
+entries loaded fine.
+
+Resolved 2026-08-17: exponential is authoritative (a 25→5000 radius and a reverb
+decay are perceptually logarithmic), and the builders take per-axis step counts
+defaulting to the TOML's values. `steps` still works as a uniform override, so
+existing callers are unaffected.
+
+`test_builder_and_toml_preset_definitions_agree` now asserts the two sources
+render identical chains and resolve to identical frame counts. **Change one
+definition, change both** — that test is the only thing standing between these
+and a third divergence.
+
+| Board | Frames | Axes |
+| --- | --- | --- |
+| `sunrise-washout` | 64 | 8 × 8 |
+| `spatial-expansion` | 256 | 8 × 8 × 4 |
+| `massano-transition` | 256 | 2 × 8 × 2 × 8 |
+| `strobe-isolation` | 25 | 5 × 5 |
+
+`massano-transition` protects `decay` and `feedback` at full resolution — the
+two params the transition is actually about — and collapses both `wet_dry` axes
+to endpoints.
+
+#### Lint: 431 → 0
+
+- **~140 errors, including every `S101` in the tree, came from the three ad-hoc
+  harness scripts at the package root** (`verify_interface_parameters.py` alone
+  held 120, and 74 of the S101s). They are debugging aids, not package code, and
+  are now listed in `[tool.ruff] extend-exclude`. They stay runnable. The
+  Conventions claim that `S101` is enforced outside `tests/` is therefore now
+  genuinely true — **zero S101 hits in package code**, which was always the case;
+  the harnesses were masking it.
+- 264 more were mechanical (`W293`, `I001`, `UP006`, `UP045`) and were taken by
+  a plain `ruff check --fix`.
+
+> **Protect `__init__.py` before running `--fix` here.** 19 public exports were
+> flagged `F401 imported but unused` — they were simply missing from `__all__`,
+> and an unguarded autofix would have **deleted** them, including
+> `PatternClassifier`, which `tests/test_error_handling_and_debug.py` imports.
+> In a package `__init__.py`, `F401` almost always means *absent from `__all__`*,
+> not *dead import*; ruff says exactly that in the message. They are now listed.
+
+The last 11 needed individual judgement rather than a flag, and were cleared
+2026-08-17. **Ruff is now clean; keep it that way** — a green baseline is worth
+more than the errors it replaced, because the next one to appear is signal.
+
+| Rule | Count | How it was resolved |
+| --- | --- | --- |
+| `F841` | 6 | Bindings dropped, **calls kept** — every one had side effects the test or method depended on. `rerouted` and `prev_health`/`prev_trust` looked like half-finished report fields; `action` already encodes reroute state, so they went rather than growing the event dict. |
+| `UP042` | 3 | `(str, Enum)` → `StrEnum`. Safe here **only because every member's value equals its name** and nothing stringifies them directly — all consumers use `.value`. Verify both before repeating this elsewhere: `StrEnum` makes `str(X.Y)` return `"Y"` where `(str, Enum)` returns `"X.Y"`. |
+| `S110` | 1 | `api.py` now logs the close failure at debug instead of `pass`, matching the handler above it. Cleanup should not propagate, but it should be visible. |
+| `S310` | 1 | **False positive, suppressed with justification.** The scheme is a literal `http://` and the host is pinned to `127.0.0.1`, so only the path is variable and cannot reach the scheme. `# noqa: S310` inline — not a config-level ignore, because the rule is right to fire on `urlopen` generally. |
+
+`tests/fixtures/` holds real captured output from both live catalogs, so harvest
+tests run without anything built. Two live tests at the bottom of
+`test_harvest.py` skip when the artifacts are absent. Regenerate fixtures only
+when a catalog's wire shape genuinely changes, and say so in the commit.
+
+`cli.py` exposes module-level `stdout`/`stderr` writer seams; tests swap them
+via `monkeypatch` rather than capturing the process. Preserve those seams.
+
 
 ## Conventions
 

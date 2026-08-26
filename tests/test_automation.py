@@ -32,6 +32,8 @@ def test_build_automation_rack():
         "reverb_shimmer",
         "ping_pong_delay",
         "thermal_washout",
+        "transient_compressor",
+        "parallel_limiter",
     }
     assert set(rack.names()) == expected_pedals
 
@@ -183,7 +185,7 @@ def test_harvest_automation_adapter():
     assert "dsp" in ADAPTERS
     harvested = harvest_automation()
     assert isinstance(harvested, Rack)
-    assert len(harvested.pedals) == 6
+    assert len(harvested.pedals) == 8
     assert all(p.source == "automation" for p in harvested.pedals.values())
 
 

@@ -27,6 +27,24 @@ class JsonRpcErrorCode:
     INTERNAL_ERROR = -32603
 
 
+_TEMPORAL_EVENT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "description": (
+        "A structured runtime event. event_id, kind and source are required; "
+        "comparability matches on kind AND source (and circuit_state when the "
+        "current event carries one)."
+    ),
+    "properties": {
+        "event_id": {"type": "string", "description": "Stable identifier for this event."},
+        "kind": {"type": "string", "description": "Event class, e.g. 'pipeline_execute'."},
+        "source": {"type": "string", "description": "Originating identity."},
+        "timestamp": {"type": "number", "description": "Epoch seconds; defaults to 0.0."},
+        "state": {"type": "object", "description": "Arbitrary structured state."},
+        "outcome": {"type": "string", "description": "Recorded result, e.g. 'ALLOW_SAFE'."},
+    },
+    "required": ["event_id", "kind", "source"],
+}
+
 class XobpmMcpServer:
     """Zero-dependency Model Context Protocol (MCP) server for xobpm and Apparat SISA governance."""
 
@@ -45,7 +63,7 @@ class XobpmMcpServer:
         return [
             {
                 "name": "apparat_classify_call",
-                "description": "Performs deep pattern analysis on an input intent, evaluating Apparat sine-compression noise, recursion depth, and least-privilege security boundaries to yield ALLOW_SAFE, HITL_REQUIRED, or DENY_UNSAFE verdicts.",
+                "description": "Dry-run verdict ONLY -- classifies an intent as ALLOW_SAFE, HITL_REQUIRED, or DENY_UNSAFE without running anything. Nothing executes and no snapshot is created, even on ALLOW_SAFE. Call this to check a verdict in advance; call apparat_execute_pipeline (which runs this same classification internally, then executes on ALLOW_SAFE) to actually run a chain.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -60,7 +78,7 @@ class XobpmMcpServer:
             },
             {
                 "name": "apparat_execute_pipeline",
-                "description": "Executes an Apparat SISA 6-phase pipeline (initiate -> quantize -> filter -> scale -> render -> complete) over a xobpm DSP chain, creating reversible snapshots for state mutations.",
+                "description": "Runs an Apparat SISA 6-phase pipeline (initiate -> quantize -> filter -> scale -> render -> complete) over a xobpm DSP chain. Classifies the call first (the same check apparat_classify_call performs) and only executes past initiate on ALLOW_SAFE; HITL_REQUIRED or DENY_UNSAFE halts after initiate with no output frames. Creates a reversible snapshot for state-mutating calls. Use apparat_classify_call instead if you only want the verdict, not execution.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
@@ -115,6 +133,113 @@ class XobpmMcpServer:
                     "required": ["prompt"],
                 },
             },
+            {
+                "name": "apparat_temporal_context",
+                "description": "Compares a structured runtime event with bounded past parallels and returns a cautious future pattern hypothesis; it never authorizes execution.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "current": _TEMPORAL_EVENT_SCHEMA,
+                        "history": {
+                            "type": "array",
+                            "description": "Prior structured events to compare.",
+                            "items": _TEMPORAL_EVENT_SCHEMA,
+                        },
+                        "include_session_history": {
+                            "type": "boolean",
+                            "description": (
+                                "Prepend this server's own session.history_events, "
+                                "shaped via session_events_to_temporal, ahead of the "
+                                "supplied history. Off by default -- history stays "
+                                "exactly what the caller sent."
+                            ),
+                        },
+                        "limit": {"type": "integer", "description": "Maximum comparable past events to return (1-50)."},
+                    },
+                    "required": ["current"],
+                },
+            },
+            {
+                "name": "apparat_named_call",
+                "description": "Interprets named read-only modes such as self, memory, and CARAXES from input/output evidence into gesture data; never executes or authorizes actions.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string", "enum": ["self", "memory", "CARAXES"]},
+                        "input_data": {"type": "object"},
+                        "output_data": {"type": "object"},
+                        "current_instance": {"type": "object", "description": "Optional live instance used only as grounding evidence."},
+                        "threshold_override": {"type": "number", "minimum": 0, "maximum": 1, "description": "Proposed threshold; never applied by interpretation."},
+                        "sustain": {"type": "number", "minimum": 0, "maximum": 1, "description": "Optional sustain value for interpretation."},
+                    },
+                    "required": ["name", "input_data"],
+                },
+            },
+            {
+                "name": "apparat_grounded_insight",
+                "description": "Grounds bounded input/output inference in the current live instance and narrows advisory pre/post phase windows without authorizing execution.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "input_values": {"type": "array", "items": {"type": "number"}},
+                        "output_values": {"type": "array", "items": {"type": "number"}},
+                        "profile": {"type": "object", "description": "Optional inert modulation profile metadata."},
+                        "breakpoints": {"type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1}, "description": "Optional normalized phase markers; data-only, no execution pause."},
+                    },
+                    "required": ["input_values"],
+                },
+            },
+            {
+                "name": "apparat_cruise",
+                "description": "Builds an inert tail FX sweep with two pre-release nudges, constant speed, and an in-scope lane range.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "values": {"type": "array", "items": {"type": "number"}},
+                        "lane_range": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
+                        "speed": {"type": "number", "exclusiveMinimum": 0},
+                    },
+                    "required": ["values"],
+                },
+            },
+            {
+                "name": "xobpm_interpret_env",
+                "description": "Interprets a managed environment-variable proposal for synthesis or incident response without changing the process environment.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "name": {"type": "string"},
+                        "value": {"type": ["string", "null"]},
+                        "purpose": {"type": "string", "enum": ["synthesis", "incident_response"]},
+                        "current_value": {"type": ["string", "null"]},
+                    },
+                    "required": ["name", "purpose"],
+                },
+            },
+            {
+                "name": "apparat_infer",
+                "description": "Combines bounded temporal and current-instance evidence into an advisory inference without authorization authority.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "current_event": _TEMPORAL_EVENT_SCHEMA,
+                        "history": {"type": "array", "items": _TEMPORAL_EVENT_SCHEMA},
+                        "include_session_history": {
+                            "type": "boolean",
+                            "description": (
+                                "Prepend this server's own session.history_events, "
+                                "shaped via session_events_to_temporal, ahead of the "
+                                "supplied history. Off by default -- history stays "
+                                "exactly what the caller sent."
+                            ),
+                        },
+                        "input_values": {"type": "array", "items": {"type": "number"}},
+                        "output_values": {"type": "array", "items": {"type": "number"}},
+                        "breakpoints": {"type": "array", "items": {"type": "number"}},
+                    },
+                    "required": ["current_event", "input_values"],
+                },
+            },
         ]
 
     def handle_tool_call(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -126,6 +251,80 @@ class XobpmMcpServer:
             resolver = IntentResolver(rack=self.engine.rack)
             plan = resolver.resolve(prompt)
             return plan.to_dict()
+
+        elif tool_name == "apparat_temporal_context":
+            from .runtime_intel import contextualize, session_events_to_temporal
+
+            history = list(arguments.get("history", []))
+            if arguments.get("include_session_history"):
+                # Caller-supplied history is prepended-to, not replaced, so an
+                # explicit history still narrows/extends what the live session
+                # already knows rather than being silently discarded.
+                history = session_events_to_temporal(self.engine.session.history_events) + history
+            context = contextualize(
+                arguments.get("current", {}),
+                history,
+                limit=int(arguments.get("limit", 5)),
+            )
+            return context.to_dict()
+
+        elif tool_name == "apparat_named_call":
+            from .runtime_intel import named_call
+
+            return named_call(
+                str(arguments.get("name", "")),
+                input_data=arguments.get("input_data", {}),
+                output_data=arguments.get("output_data"),
+                current_instance=arguments.get("current_instance"),
+                threshold_override=arguments.get("threshold_override"),
+                sustain=arguments.get("sustain"),
+            )
+
+        elif tool_name == "apparat_grounded_insight":
+            from .runtime_intel import grounded_insight
+
+            return grounded_insight(
+                asdict(self.engine.session),
+                input_values=arguments.get("input_values", []),
+                output_values=arguments.get("output_values"),
+                profile=arguments.get("profile"),
+                breakpoints=arguments.get("breakpoints"),
+            )
+
+        elif tool_name == "apparat_cruise":
+            from .modulation import cruise_function
+
+            lane_range = arguments.get("lane_range", (0.0, 1.0))
+            return cruise_function(
+                arguments.get("values", []),
+                lane_range=tuple(lane_range),
+                speed=float(arguments.get("speed", 1.0)),
+            )
+
+        elif tool_name == "xobpm_interpret_env":
+            from .runtime_intel import interpret_env_call
+
+            return interpret_env_call(
+                str(arguments.get("name", "")),
+                value=arguments.get("value"),
+                purpose=str(arguments.get("purpose", "")),
+                current_value=arguments.get("current_value"),
+            )
+
+        elif tool_name == "apparat_infer":
+            from .runtime_intel import infer_runtime_signal, session_events_to_temporal
+
+            history = list(arguments.get("history", []))
+            if arguments.get("include_session_history"):
+                history = session_events_to_temporal(self.engine.session.history_events) + history
+            return infer_runtime_signal(
+                asdict(self.engine.session),
+                current_event=arguments.get("current_event", {}),
+                history=history,
+                input_values=arguments.get("input_values", []),
+                output_values=arguments.get("output_values"),
+                breakpoints=arguments.get("breakpoints"),
+            )
 
         elif tool_name == "apparat_classify_call":
             intent = arguments.get("intent", "")
@@ -244,6 +443,12 @@ class XobpmMcpServer:
                 "description": "Real-time allow/deny ratios, active snapshots, pending HITL tasks, and audit logs.",
                 "mimeType": "application/json",
             },
+            {
+                "uri": "xobpm://apparat/assets",
+                "name": "Apparat Runtime Function Assets",
+                "description": "Declared Apparat phases, governance functions, temporal context tool, and attribution nudge.",
+                "mimeType": "application/json",
+            },
         ]
 
     def handle_resource_read(self, uri: str) -> dict[str, Any]:
@@ -343,6 +548,41 @@ class XobpmMcpServer:
                         "uri": uri,
                         "mimeType": "application/json",
                         "text": json.dumps(matrix, indent=2),
+                    }
+                ]
+            }
+
+        elif uri == "xobpm://apparat/assets":
+            from .runtime_intel import NUDGE
+
+            assets = {
+                "phases": [
+                    "initiate",
+                    "quantize",
+                    "filter",
+                    "scale",
+                    "render",
+                    "complete",
+                ],
+                "functions": [
+                    "apparat_classify_call",
+                    "apparat_execute_pipeline",
+                    "apparat_hitl_decision",
+                    "apparat_rollback",
+                    "apparat_governance_matrix",
+                    "apparat_temporal_context",
+                    "apparat_named_call",
+                    "apparat_grounded_insight",
+                ],
+                "nudge": NUDGE,
+                "constraint": "Temporal interpretation is advisory; local governance and execution gates remain authoritative.",
+            }
+            return {
+                "contents": [
+                    {
+                        "uri": uri,
+                        "mimeType": "application/json",
+                        "text": json.dumps(assets, indent=2),
                     }
                 ]
             }

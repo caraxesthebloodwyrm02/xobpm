@@ -36,7 +36,7 @@ async def test_full_governed_api_pipeline_integration() -> None:
     h_data = json.loads(h_res.body.decode("utf-8"))
     assert h_data["status"] == "healthy"
 
-    # 2. Execute full Apparat SISA pipeline via REST API
+    # 2. Mutating pipelines require approval before quantization or completion.
     req_body = json.dumps({
         "chain_dsl": "spatial:radius=25^5000@4/series_filter:lpf_cutoff=20000^800@4",
         "source_id": "operator://console",
@@ -47,17 +47,21 @@ async def test_full_governed_api_pipeline_integration() -> None:
     assert pipe_res.status == 200
     pipe_data = json.loads(pipe_res.body.decode("utf-8"))
 
-    assert pipe_data["sisa_ready"] is True
-    assert len(pipe_data["phases_executed"]) == 6
+    assert pipe_data["sisa_ready"] is False
+    assert pipe_data["governance"]["verdict"] == "HITL_REQUIRED"
+    assert pipe_data["phases_executed"] == ["initiate"]
+    assert pipe_data["output_frames"] == []
+    assert pipe_data["audit_hash"] == ""
     assert pipe_data["phases_executed"][0] == "initiate"
-    assert pipe_data["phases_executed"][-1] == "complete"
-    assert len(pipe_data["output_frames"]) == 16
-    assert len(pipe_data["audit_hash"]) == 64
     assert pipe_data["rollback_token_id"] is not None
 
     token_id = pipe_data["rollback_token_id"]
 
-    # 3. Verify governance matrix reflects active snapshot and allow/HITL metrics
+    approved = ledger.approve_hitl(pipe_data["governance"]["call_id"])
+    assert approved is not None
+    assert pipe_data["governance"]["call_id"] not in ledger.pending_hitl_queue
+
+    # 3. Verify governance matrix reflects the pending mutation snapshot.
     mat_res = await server.handle_governance_matrix(HttpRequest("GET", "/api/governance/matrix", {}, {}, b""))
     assert mat_res.status == 200
     mat_data = json.loads(mat_res.body.decode("utf-8"))

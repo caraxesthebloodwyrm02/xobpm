@@ -9,7 +9,7 @@ description = "Pedalboard control surface: typed knobs over scattered codebase p
 requires-python = ">=3.13,<3.14"
 license = { text = "MIT" }
 authors = [
-    { name = "Irfan Kabir" },
+    { name = "xobpm project contributors" },
 ]
 classifiers = [
     "Development Status :: 3 - Alpha",

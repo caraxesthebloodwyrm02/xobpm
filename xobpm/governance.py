@@ -89,6 +89,30 @@ class GovernedCallResult:
         }
 
 
+DEFAULT_TRUSTED_SOURCES: frozenset[str] = frozenset(
+    {
+        "operator://console",
+        "node://edge-audio-ingress-01",
+        "apparat://sisa",
+    }
+)
+"""Origins recognised without a human in the loop.
+
+Deliberately NOT environment-overridable, unlike ``XOBPM_NOISE_THRESHOLD`` and
+``XOBPM_MAX_DEPTH``: an env var that widens trust is a privilege-escalation
+vector. An unrecognised origin is gated even on a read-only call, because
+``source_id`` is self-asserted and a read discloses live session state.
+"""
+
+TRUSTED_SOURCE_PREFIXES: tuple[str, ...] = ("gemini://",)
+"""Whole families trusted by prefix, regardless of ``trusted_sources``.
+
+Kept beside the default set because this rule is invisible from the
+``PatternClassifier`` signature — a caller passing ``trusted_sources=[...]``
+cannot otherwise discover that these are trusted too.
+"""
+
+
 class PatternClassifier:
     """Deep pattern analysis engine evaluating input safety, noise distribution, and mutating scope."""
 
@@ -98,10 +122,15 @@ class PatternClassifier:
         max_depth: int = 5,
         trusted_sources: list[str] | None = None,
     ):
+        # Centralized in .env (branch) rather than reading os.environ directly
+        # (my earlier version) -- same behavior, one place. trusted_sources
+        # stays hardcoded and non-overridable: see DEFAULT_TRUSTED_SOURCES'
+        # docstring above.
         from .env import ENV_MAX_DEPTH, ENV_NOISE_THRESHOLD, get_env_float, get_env_int
+
         self.noise_threshold = get_env_float(ENV_NOISE_THRESHOLD, noise_threshold)
         self.max_depth = get_env_int(ENV_MAX_DEPTH, max_depth)
-        self.trusted_sources = set(trusted_sources or ["operator://console", "node://edge-audio-ingress-01", "apparat://sisa"])
+        self.trusted_sources = set(trusted_sources or DEFAULT_TRUSTED_SOURCES)
 
     def calculate_sine_compression(self, data: bytes) -> float:
         """Computes Apparat-standard |sin(phase)| sine-compression metric on payload hash."""
@@ -130,7 +159,9 @@ class PatternClassifier:
         digest = hashlib.sha256(payload_bytes).digest()
         noise_metric = self.calculate_sine_compression(digest)
 
-        is_trusted = source_id in self.trusted_sources or source_id.startswith("gemini://")
+        is_trusted = source_id in self.trusted_sources or source_id.startswith(
+            TRUSTED_SOURCE_PREFIXES
+        )
         confidence = 1.0 if is_trusted else 0.65
 
         # 2. Depth Check (Guards against recursive automation loops)

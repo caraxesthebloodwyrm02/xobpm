@@ -154,8 +154,8 @@ class TestApparatSecurityAndGovernanceFails:
         # 1. Steady state (zero stress): LPF cutoff should not be clamped
         report_normal = engine.run_governed_pipeline(
             chain_dsl="series_filter:lpf_cutoff=18000.0",
-            source_id="test",
-            mutating=True
+            source_id="operator://console",
+            mutating=False,
         )
         assert report_normal.output_frames[0]["series_filter"]["lpf_cutoff"] == 18000.0
 
@@ -165,8 +165,8 @@ class TestApparatSecurityAndGovernanceFails:
 
         report_stressed = engine.run_governed_pipeline(
             chain_dsl="series_filter:lpf_cutoff=18000.0",
-            source_id="test",
-            mutating=True
+            source_id="operator://console",
+            mutating=False,
         )
         # Expected max allowed LPF around: 18500 * exp(-2.8 * 0.8) = 1969.5
         clamped_lpf = report_stressed.output_frames[0]["series_filter"]["lpf_cutoff"]

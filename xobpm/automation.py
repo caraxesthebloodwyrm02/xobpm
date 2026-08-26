@@ -124,6 +124,64 @@ def make_thermal_washout_pedal() -> Pedal:
     )
 
 
+def make_transient_pedal() -> Pedal:
+    """Creates the Dual-Threshold Transient Shaping Compressor Pedal.
+
+    Two thresholds, not one, because peak detection and baseline detection are
+    different jobs: ``peak_threshold_db`` catches the transient itself, while
+    ``baseline_threshold_db`` is the stable floor the signal settles to. The
+    compressor works the band between them -- ``depth_db`` is how far into that
+    band it pulls, so depth is bounded by the gap the two thresholds define
+    rather than by an absolute gain figure.
+    """
+    return Pedal(
+        name="transient_compressor",
+        doc="Dual-threshold transient shaper: peak capture, baseline floor, depth-pass compression.",
+        knobs=(
+            Knob("peak_threshold_db", kind="float", lo=-60.0, hi=0.0, default=-6.0, unit="dB", doc="Upper threshold -- transient peak capture point"),
+            Knob("baseline_threshold_db", kind="float", lo=-90.0, hi=-6.0, default=-24.0, unit="dB", doc="Lower threshold -- stable baseline floor"),
+            Knob("depth_db", kind="float", lo=0.0, hi=48.0, default=6.0, unit="dB", doc="Compression depth travelled into the peak/baseline band"),
+            Knob("ratio", kind="float", lo=1.0, hi=20.0, default=4.0, unit=":1", doc="Compression ratio above the peak threshold"),
+            Knob("attack_ms", kind="float", lo=0.1, hi=200.0, default=8.0, unit="ms", doc="Transient attack time"),
+            Knob("release_ms", kind="float", lo=5.0, hi=2000.0, default=120.0, unit="ms", doc="Release back to baseline"),
+            Knob("knee_db", kind="float", lo=0.0, hi=24.0, default=6.0, unit="dB", doc="Soft-knee width around the peak threshold"),
+        ),
+        binding=PhraseBinding(
+            template="comp:peak={peak_threshold_db}dB,base={baseline_threshold_db}dB,depth={depth_db}dB,ratio={ratio},atk={attack_ms}ms,rel={release_ms}ms",
+            dialect="dsp",
+        ),
+        # Pedal.__init__ no longer takes mutates (docs/consent-hierarchy-audit-
+        # 2026-08-25.md, Bypass A) -- PhraseBinding is inherently non-mutating,
+        # so the verdict is unchanged.
+    )
+
+
+def make_limiter_pedal() -> Pedal:
+    """Creates the Parallel Ceiling Limiter Pedal.
+
+    Sits parallel to the compressor rather than after it -- ``blend`` is the
+    parallel mix, so at 0.0 the limiter contributes nothing and the compressor's
+    output passes untouched. ``cutoff_hz`` is the chain-in from the filter
+    stage: only content below it is fed to the limiter, so the trim acts on the
+    band that actually clips instead of the whole signal.
+    """
+    return Pedal(
+        name="parallel_limiter",
+        doc="Parallel-path ceiling limiter trimming clipped peaks, fed by a filter cutoff.",
+        knobs=(
+            Knob("ceiling_db", kind="float", lo=-24.0, hi=0.0, default=-0.3, unit="dB", doc="Hard ceiling -- nothing passes above this"),
+            Knob("cutoff_hz", kind="float", lo=20.0, hi=20000.0, default=20000.0, unit="Hz", doc="Chain-in cutoff; only content below is limited"),
+            Knob("blend", kind="float", lo=0.0, hi=1.0, default=0.0, unit="ratio", doc="Parallel mix -- 0.0 bypasses the limiter path entirely"),
+            Knob("lookahead_ms", kind="float", lo=0.0, hi=20.0, default=1.5, unit="ms", doc="Lookahead for clip prediction"),
+            Knob("trim_db", kind="float", lo=-12.0, hi=12.0, default=0.0, unit="dB", doc="Make-up trim after limiting"),
+        ),
+        binding=PhraseBinding(
+            template="limiter:ceil={ceiling_db}dB,cut={cutoff_hz}Hz,blend={blend},look={lookahead_ms}ms,trim={trim_db}dB",
+            dialect="dsp",
+        ),
+    )
+
+
 def build_automation_rack() -> Rack:
     """Assembles a full DSP and automation rack holding all embedded pedals."""
     rack = Rack()
@@ -133,6 +191,8 @@ def build_automation_rack() -> Rack:
     rack.add(make_reverb_pedal())
     rack.add(make_delay_pedal())
     rack.add(make_thermal_washout_pedal())
+    rack.add(make_transient_pedal())
+    rack.add(make_limiter_pedal())
     return rack
 
 

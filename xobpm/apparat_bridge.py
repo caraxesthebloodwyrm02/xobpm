@@ -110,6 +110,24 @@ class ApparatWiringEngine:
                 execution_time_ms=round(elapsed_ms, 2),
             )
 
+        if gov_result.verdict == ClassificationVerdict.HITL_REQUIRED:
+            elapsed_ms = (time.perf_counter() - start_time) * 1000.0
+            return ApparatExecutionReport(
+                pipeline_id=pipeline_id,
+                phases_executed=phases_executed,
+                sisa_ready=False,
+                governance=gov_result.to_dict(),
+                output_frames=[],
+                chain_dsl=chain_dsl,
+                audit_hash="",
+                execution_time_ms=round(elapsed_ms, 2),
+                rollback_token_id=(
+                    gov_result.rollback_token.token_id
+                    if gov_result.rollback_token
+                    else None
+                ),
+            )
+
         # ---------------------------------------------------------------------
         # Phase 2: QUANTIZE — Parse Chain & Discretize Sweeps
         # ---------------------------------------------------------------------

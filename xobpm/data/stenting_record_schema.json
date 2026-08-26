@@ -1,0 +1,37 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "StentingRecord",
+  "type": "object",
+  "required": [
+    "process_name",
+    "process_id",
+    "numeric_ids",
+    "duration_s",
+    "flags",
+    "settings",
+    "scope",
+    "timestamp"
+  ],
+  "properties": {
+    "process_name": {"type": "string"},
+    "process_id": {"type": "string"},
+    "numeric_ids": {"type": "array", "items": {"type": "integer"}},
+    "duration_s": {"type": "number"},
+    "flags": {"type": "array", "items": {"type": "string"}},
+    "settings": {
+      "type": "object",
+      "properties": {
+        "cm": {"type": "integer"},
+        "kV": {"type": "integer"},
+        "mA": {"type": "integer"},
+        "D": {"type": "integer"},
+        "RAQ": {"type": "integer"},
+        "CAUD": {"type": "integer"}
+      },
+      "required": ["cm", "kV", "mA", "D", "RAQ", "CAUD"]
+    },
+    "scope": {"type": "string"},
+    "timestamp": {"type": "string", "format": "date-time"}
+  },
+  "additionalProperties": false
+}

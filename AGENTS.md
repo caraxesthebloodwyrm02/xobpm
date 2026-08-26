@@ -32,6 +32,7 @@
 ## Commands
 ```bash
 unset VIRTUAL_ENV && export UV_CACHE_DIR="${TMPDIR:-/tmp}/uv-cache"
+export XOBPM_WORKSPACE=/home/cable/projects/binbags   # or the suite aborts collection
 uv sync --group dev
 uv run python -m pytest -q                            # full suite; aborts on test_harvest without XOBPM_WORKSPACE
 uv run python -m pytest -q --ignore=tests/test_harvest.py  # skips collection abort; 6 workspace-path tests still fail without XOBPM_WORKSPACE
@@ -46,9 +47,29 @@ After touching `pedal.py`/`run.py`/`binding.py`/either rack builder:
 unset VIRTUAL_ENV && uv run python -m pytest tests/test_safety.py tests/test_automation.py -q
 ```
 
+**Baseline lives in `CLAUDE.md` §"Baseline" — one number, one place.** Do not
+copy it here; this file carried a second, stale count for months. This package
+has no accepted failures.
+
+Without `XOBPM_WORKSPACE` the suite looks broken and is not — `paths.py` expects
+a `code/project/repo/` layout this checkout does not have. `CLAUDE.md` §Testing
+has the detail.
+
 CI (`ci.yml` on `main` + `codex/cloud`): `uv sync --locked --group dev` → `pytest -q` → `ruff check .` → `uv build`. Release (`release.yml`) on `v*` tags verifies tag==`pyproject.toml` version.
 
 Fixtures in `tests/fixtures/` are real captured catalog output — regenerate only when wire shape changes; note in commit message.
+
+## Running the MCP server
+
+`.mcp.json` launches `uv run --no-sync python -m xobpm.mcp_stdio` as a stdio
+child. It exposes 12 tools behind a governance gate whose behaviour is not
+obvious from the schemas — read `CLAUDE.md` §"The MCP surface — the facts a
+caller needs" before calling them. The two that catch people: an **untrusted
+`source_id` is gated even on a read-only call**, and **approving a HITL call
+does not resume the halted pipeline**.
+
+`docs/workflows/xobpm-runtime-pass.js` drives one full pass through the surface
+and is the executable reference.
 
 ## Adding things
 - **Binding kind**: dataclass in `binding.py` (`default_mutates`/`render`/`to_dict`) → `_BINDING_TYPES` + `binding_from_dict` → `emit.actions_for` → `run._run_action` → assert `default_mutates` in `test_safety.py`.
