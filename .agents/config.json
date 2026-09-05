@@ -5,16 +5,81 @@
     "enforceLeastPrivilege": true,
     "traceToolCalls": true,
     "debugLogging": true,
-    "telemetry": false
+    "telemetry": false,
+    "observability": {
+      "denyLogging": {
+        "enabled": true,
+        "logPath": "/tmp/xobpm-security-denies.log",
+        "logFormat": "json",
+        "includeContext": [
+          "timestamp",
+          "deniedResource",
+          "deniedAction",
+          "requestingEntity",
+          "gitState",
+          "workingDirectory",
+          "environmentSnapshot",
+          "reasonCategory"
+        ],
+        "retentionDays": 90,
+        "rotateOnSize": "10MB"
+      },
+      "auditTrail": {
+        "enabled": true,
+        "logPath": "/tmp/xobpm-security-audit.log",
+        "includeAttemptedOperations": true,
+        "includeDeniedOperations": true,
+        "includeApprovedOperations": false,
+        "minimalContext": {
+          "timestamp": true,
+          "operation": true,
+          "outcome": true,
+          "reason": true
+        },
+        "detailedContext": {
+          "gitBranch": true,
+          "gitCommit": true,
+          "gitStatus": true,
+          "cwd": true,
+          "environment": "safe"
+        }
+      },
+      "denyCategories": {
+        "fileAccess": {
+          "credentialExposure": "critical",
+          "systemModify": "critical",
+          "workspaceModify": "high",
+          "externalAccess": "medium",
+          "cacheAccess": "low"
+        },
+        "networkAccess": {
+          "externalConnection": "critical",
+          "dataExfiltration": "critical",
+          "localhostAccess": "medium",
+          "internalNetwork": "high"
+        },
+        "terminal": {
+          "privilegeEscalation": "critical",
+          "destructiveOperations": "critical",
+          "codeExecution": "high",
+          "environmentModification": "high",
+          "packageManagement": "medium",
+          "versionControl": "medium"
+        },
+        "mcp": {
+          "systemModify": "critical",
+          "credentialAccess": "critical",
+          "dataExfiltration": "critical",
+          "remoteExecution": "high",
+          "fileOperations": "medium"
+        }
+      }
+    }
   },
   "antigravity.permissions": {
     "fileAccess": {
       "defaultPolicy": "deny",
-      "allowedReadPaths": [
-        "${workspaceFolder}/**",
-        "/tmp/uv-cache/**",
-        "/tmp/claude-*/uvcache/**"
-      ],
+      "allowedReadPaths": [],
       "deniedReadPaths": [
         "/home/cable/series/code/project/repo/galvastron/**",
         "/home/cable/series/code/project/repo/mangrove/**",
@@ -24,93 +89,181 @@
         "~/.gnupg/**",
         "**/.env*",
         "**/credentials.json",
-        "**/secrets/**"
+        "**/secrets/**",
+        "**/.git/**",
+        "**/.venv/**",
+        "**/node_modules/**",
+        "**/dist/**",
+        "**/build/**",
+        "**/.cache/**",
+        "**/.local/**",
+        "**/tmp/**",
+        "/var/**",
+        "/etc/**",
+        "/usr/**",
+        "/root/**",
+        "/home/**/.config/**",
+        "/home/**/.cache/**"
       ],
-      "allowedWritePaths": [
-        "${workspaceFolder}/xobpm/**",
-        "${workspaceFolder}/tests/**",
-        "${workspaceFolder}/boards/**",
-        "${workspaceFolder}/docs/**",
-        "${workspaceFolder}/scratch/**",
-        "${workspaceFolder}/README.md",
-        "${workspaceFolder}/pyproject.toml"
-      ],
+      "allowedWritePaths": [],
       "deniedWritePaths": [
-        "${workspaceFolder}/.git/**",
-        "${workspaceFolder}/.claude/**",
-        "${workspaceFolder}/.venv/**",
-        "${workspaceFolder}/tests/fixtures/**",
+        "${workspaceFolder}/**",
+        "/home/**",
+        "/tmp/**",
+        "/var/**",
+        "/etc/**",
+        "/usr/**",
+        "/root/**",
         "/*"
       ]
     },
     "networkAccess": {
+      "$comment": "Deny by default. Loopback is the one exception: the local API/MCP surfaces bind there, so 127.0.0.1 and localhost must be allowed rather than denied. External egress stays blocked via deniedUrls.",
       "defaultPolicy": "deny",
       "allowedHosts": [
         "127.0.0.1",
         "localhost"
       ],
       "allowedPorts": [
-        8080, 8000, 8001, 8002, 8003, 8004, 8005, 8006, 8007, 8008, 8009,
-        8010, 8011, 8012, 8013, 8014, 8015, 8016, 8017, 8018, 8019, 8020,
-        8021, 8022, 8023, 8024, 8025, 8026, 8027, 8028, 8029, 8030, 8031,
-        8032, 8033, 8034, 8035, 8036, 8037, 8038, 8039, 8040, 8041, 8042,
-        8043, 8044, 8045, 8046, 8047, 8048, 8049, 8050, 8051, 8052, 8053,
-        8054, 8055, 8056, 8057, 8058, 8059, 8060, 8061, 8062, 8063, 8064,
-        8065, 8066, 8067, 8068, 8069, 8070, 8071, 8072, 8073, 8074, 8075,
-        8076, 8077, 8078, 8079, 8081, 8082, 8083, 8084, 8085, 8086, 8087,
-        8088, 8089, 8090
+        8000,
+        8080
       ],
       "deniedHosts": [
-        "0.0.0.0"
+        "0.0.0.0",
+        "::1"
       ],
-      "allowedReadUrls": [
-        "https://docs.python.org/**",
-        "https://github.com/caraxesthebloodwyrm02/xobpm/**"
+      "allowedReadUrls": [],
+      "deniedUrls": [
+        "http://**",
+        "https://**",
+        "ftp://**",
+        "ws://**",
+        "wss://**"
       ]
     },
     "terminal": {
       "allowShellString": false,
       "enforceSandbox": true,
-      "requiredEnv": {
-        "UV_CACHE_DIR": "/tmp/uv-cache"
-      },
-      "allowedCommands": [
-        "^(.* && )?.*uv sync.*",
-        "^(.* && )?.*uv run python -m pytest.*",
-        "^(.* && )?.*uv run ruff check.*",
-        "^(.* && )?.*uv run python -m mypy.*",
-        "^(.* && )?.*uv run python scripts/.*",
-        "^(.* && )?.*uv run xobpm (describe|frames|emit|scan|serve|resolve|mcp|workflow|governance|hitl|rollback|pipewire).*",
-        "^git (status|diff|log).*",
-        "^git commit -m .*",
-        "^git add [a-zA-Z0-9_./-]+",
-        "^python3 -m json\\.tool .*",
-        "^python3 -c .*"
-      ],
+      "requiredEnv": {},
+      "allowedCommands": [],
       "deniedCommands": [
+        ".*",
         "^pip ",
         "^python ",
+        "^python3 ",
         "^pytest ",
-        "^git add -A",
-        "^git add \\.",
-        "^git push --force",
+        "^uv ",
+        "^git ",
+        "^npm ",
+        "^yarn ",
+        "^node ",
+        "^npx ",
+        "^cargo ",
+        "^rustc ",
+        "^go ",
+        "^java ",
+        "^javac ",
+        "^mvn ",
+        "^gradle ",
+        "^docker ",
+        "^kubectl ",
+        "^helm ",
+        "^terraform ",
+        "^ansible ",
+        "^chef ",
+        "^puppet ",
         "^sudo ",
+        "^su ",
+        "^doas ",
         "^chmod ",
         "^chown ",
-        "^rm -rf /",
+        "^chgrp ",
+        "^rm ",
+        "^rmdir ",
+        "^mv ",
+        "^cp ",
+        "^ln ",
+        "^touch ",
+        "^mkdir ",
+        "^mkfifo ",
+        "^mknod ",
+        "^dd ",
+        "^shred ",
+        "^wipe ",
+        "^find .* -delete",
+        "^find .* -exec rm",
         "^curl .* \\| bash",
+        "^wget .* \\| bash",
+        "^\\|\\s*bash",
+        "^\\|\\s*sh",
+        "^\\|\\s*zsh",
+        "^\\|\\s*fish",
+        "(^|\\s)\\.env\\.",
         "(^|\\s)\\.env\\.local.*",
+        "(^|\\s)\\.local/",
         "(^|\\s)\\.local/(env|secrets|config|export).*",
         "^export\\s+.*(env\\.local|local/env|local/secrets|local/config).*",
         "^source\\s+.*(env\\.local|local/env|local/secrets|local/config).*",
         "(?:^|&&\\s*|;\\s*)(?!export\\b)(?!unset\\b)[A-Za-z_][A-Za-z0-9_]*=\\S+\\s+[a-zA-Z]",
-        "^.*(>>|>|<|<<|&>|1>|2>).*"
+        "(^|\\s)\\.config/",
+        "(^|\\s)\\.cache/",
+        "(^|\\s)credentials",
+        "(^|\\s)secrets",
+        "(^|\\s)password",
+        "(^|\\s)token",
+        "(^|\\s)key",
+        "(^|\\s)\\.ssh/",
+        "(^|\\s)\\.aws/",
+        "(^|\\s)\\.gnupg/",
+        "^export\\s+.*",
+        "^source\\s+.*",
+        "^\\..*\\s+",
+        "^.*\\s+&&\\s+.*",
+        "^.*\\s+;\\s+.*",
+        "^.*\\s+\\|\\s+.*",
+        "^.*(>>|>|<|<<|&>|1>|2>|&2>|2>&1).*",
+        "^.*\\$\\(.*\\)",
+        "^.*`.*`",
+        "^.*\\$\\{.*\\}",
+        "^.*\\*",
+        "^.*\\?",
+        "^.*\\[.*\\]",
+        "^.*\\{.*\\}",
+        "^.*~",
+        "^.*\\.\\.",
+        "^/.*",
+        "^~.*",
+        "^\\$HOME",
+        "^\\$USER",
+        "^\\$PATH",
+        "^\\$SHELL",
+        "^\\$TERM",
+        "^\\$DISPLAY",
+        "^\\$XDG_",
+        "^\\$SSH_",
+        "^\\$GIT_",
+        "^\\$npm_",
+        "^\\$NODE_",
+        "^\\$PYTHON",
+        "^\\$RUST",
+        "^\\$CARGO",
+        "^\\$GO",
+        "^\\$JAVA",
+        "^\\$DOCKER",
+        "^\\$KUBERNETES",
+        "^\\$KUBECONFIG"
       ],
       "guardrails": {
         "allowLocalExports": false,
         "allowVariablePrefixing": false,
         "allowShellRedirection": false,
-        "allowShellWildcards": false
+        "allowShellWildcards": false,
+        "allowEnvironmentVariables": false,
+        "allowCommandChaining": false,
+        "allowSubstitution": false,
+        "allowGlobPatterns": false,
+        "allowPathTraversal": false,
+        "allowHomeExpansion": false
       }
     },
     "outsideSandbox": {
@@ -119,15 +272,44 @@
     }
   },
   "antigravity.mcp": {
-    "enabledServers": [
-      "apparat",
-      "chrome-devtools"
-    ],
+    "enabledServers": [],
     "disabledServers": [
-      "clyde-tools"
+      "apparat",
+      "chrome-devtools",
+      "clyde-tools",
+      "*"
     ],
     "serverPermissions": {
+      "*": {
+        "allowedTools": [],
+        "deniedTools": [
+          "*",
+          "reset_apparat_processor",
+          "upload_file",
+          "execute_command",
+          "write_file",
+          "delete_file",
+          "modify_permissions",
+          "access_credentials",
+          "read_secrets",
+          "write_secrets",
+          "system_modify",
+          "network_request",
+          "database_write",
+          "database_delete",
+          "filesystem_write",
+          "filesystem_delete",
+          "process_spawn",
+          "process_kill",
+          "service_control",
+          "user_modify",
+          "group_modify",
+          "policy_modify",
+          "config_modify"
+        ]
+      },
       "apparat": {
+        "$comment": "Read-only Apparat surface. reset_apparat_processor is denied because a state-clearing tool on a governance surface would let any caller erase the audit trail and drain the pending HITL queue.",
         "allowedTools": [
           "check_apparat_health",
           "get_apparat_state",
@@ -158,7 +340,10 @@
     },
     "security": {
       "mutationAudit": true,
-      "redactCredentials": true
+      "redactCredentials": true,
+      "logAllAccess": true,
+      "denyByDefault": true,
+      "requireApproval": true
     }
   }
 }

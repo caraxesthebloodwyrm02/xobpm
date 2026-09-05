@@ -10,9 +10,15 @@ supporting universal `stdio` transport and async SSE/HTTP protocol methods:
 
 from __future__ import annotations
 
+import copy
+import functools
 import json
+import select
 import sys
-from dataclasses import asdict
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, fields, is_dataclass
 from typing import Any, TextIO
 
 from ._version import __version__
@@ -25,6 +31,62 @@ class JsonRpcErrorCode:
     METHOD_NOT_FOUND = -32601
     INVALID_PARAMS = -32602
     INTERNAL_ERROR = -32603
+
+
+def session_asdict(session: Any) -> dict[str, Any]:
+    """Field-wise asdict for LiveSession.
+
+    Plain `asdict` deepcopies every field in turn, so it reaches the session's
+    unpicklable `_lock` directly and never consults `LiveSession.__deepcopy__`.
+    Private fields are skipped for that reason.
+    """
+    snapshot: dict[str, Any] = {}
+    for f in fields(session):
+        if f.name.startswith("_"):
+            continue
+        value = getattr(session, f.name)
+        snapshot[f.name] = asdict(value) if is_dataclass(value) else copy.deepcopy(value)
+    return snapshot
+
+
+class ToolTimeoutError(TimeoutError):
+    """Raised when an operation exceeds its configured timeout.
+
+    Subclasses the builtin so `except TimeoutError` catches this alongside the
+    timeouts raised by board resolution.
+    """
+
+
+def with_timeout(timeout_sec: float) -> Callable:
+    """Runs the wrapped call on a daemon thread, raising ToolTimeoutError if it overruns."""
+
+    def decorator(func: Callable) -> Callable:
+        @functools.wraps(func)
+        def wrapper(*args, **kwargs):
+            result: list[Any] = []
+            exception: list[BaseException] = []
+
+            def target():
+                try:
+                    result.append(func(*args, **kwargs))
+                except BaseException as e:  # noqa: BLE001 - re-raised on the calling thread
+                    exception.append(e)
+
+            thread = threading.Thread(target=target, daemon=True)
+            thread.start()
+            thread.join(timeout=timeout_sec)
+
+            if thread.is_alive():
+                raise ToolTimeoutError(f"Operation exceeded timeout of {timeout_sec} seconds")
+
+            if exception:
+                raise exception[0]
+
+            return result[0] if result else None
+
+        return wrapper
+
+    return decorator
 
 
 _TEMPORAL_EVENT_SCHEMA: dict[str, Any] = {
@@ -45,14 +107,47 @@ _TEMPORAL_EVENT_SCHEMA: dict[str, Any] = {
     "required": ["event_id", "kind", "source"],
 }
 
+@dataclass
+class TimeoutConfig:
+    """Configuration for timeout guards across MCP server operations."""
+
+    # MCP server timeouts
+    request_timeout_sec: float = 30.0  # Max time to process a single request
+    idle_timeout_sec: float = 300.0    # Max idle time before server shutdown
+
+    # xobpm operation timeouts
+    chain_resolution_timeout_sec: float = 10.0  # Board.from_chain + board.resolve
+    board_resolution_timeout_sec: float = 15.0  # Board.resolve only
+    intent_resolution_timeout_sec: float = 5.0  # IntentResolver.resolve
+
+    # Inference timeouts
+    temporal_context_timeout_sec: float = 8.0  # contextualize + session_events_to_temporal
+    grounded_insight_timeout_sec: float = 8.0  # grounded_insight
+    named_call_timeout_sec: float = 5.0  # named_call
+    infer_runtime_signal_timeout_sec: float = 10.0  # infer_runtime_signal
+
+    # Fallback timeout for any operation
+    default_operation_timeout_sec: float = 10.0
+
+
 class XobpmMcpServer:
     """Zero-dependency Model Context Protocol (MCP) server for xobpm and Apparat SISA governance."""
 
     PROTOCOL_VERSION = "2024-11-05"
 
-    def __init__(self, engine: ApparatWiringEngine | None = None):
+    def __init__(
+        self,
+        engine: ApparatWiringEngine | None = None,
+        rack=None,
+        timeout_config: TimeoutConfig | None = None,
+    ):
+        # The engine is the authority for the rack: the two must not diverge or
+        # resource reads would describe pedals the engine cannot resolve.
         self.engine = engine or ApparatWiringEngine()
+        self.rack = rack if rack is not None else self.engine.rack
         self._is_initialized = False
+        self.timeout_config = timeout_config or TimeoutConfig()
+        self._last_activity = 0.0
 
     # -------------------------------------------------------------------------
     # Tool Definitions & Handlers
@@ -242,8 +337,30 @@ class XobpmMcpServer:
             },
         ]
 
+    # Per-tool timeout budgets; anything unlisted falls back to the default.
+    _TOOL_TIMEOUT_FIELDS: dict[str, str] = {
+        "xobpm_resolve_intent": "intent_resolution_timeout_sec",
+        "apparat_execute_pipeline": "chain_resolution_timeout_sec",
+        "apparat_temporal_context": "temporal_context_timeout_sec",
+        "apparat_grounded_insight": "grounded_insight_timeout_sec",
+        "apparat_named_call": "named_call_timeout_sec",
+        "apparat_infer": "infer_runtime_signal_timeout_sec",
+    }
+
     def handle_tool_call(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        """Dispatches an incoming MCP tool invocation to its corresponding governance handler."""
+        """Dispatches an MCP tool invocation to its handler under the tool's timeout guard."""
+        self._last_activity = time.time()
+        budget = getattr(
+            self.timeout_config,
+            self._TOOL_TIMEOUT_FIELDS.get(tool_name, "default_operation_timeout_sec"),
+        )
+        try:
+            return with_timeout(budget)(self._dispatch_tool_call)(tool_name, arguments)
+        except ToolTimeoutError as err:
+            return {"status": "ERROR", "error": f"Timeout: {err}"}
+
+    def _dispatch_tool_call(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        """Routes an incoming MCP tool invocation to its corresponding governance handler."""
         if tool_name == "xobpm_resolve_intent":
             from .resolver import IntentResolver
 
@@ -284,7 +401,7 @@ class XobpmMcpServer:
             from .runtime_intel import grounded_insight
 
             return grounded_insight(
-                asdict(self.engine.session),
+                session_asdict(self.engine.session),
                 input_values=arguments.get("input_values", []),
                 output_values=arguments.get("output_values"),
                 profile=arguments.get("profile"),
@@ -318,7 +435,7 @@ class XobpmMcpServer:
             if arguments.get("include_session_history"):
                 history = session_events_to_temporal(self.engine.session.history_events) + history
             return infer_runtime_signal(
-                asdict(self.engine.session),
+                session_asdict(self.engine.session),
                 current_event=arguments.get("current_event", {}),
                 history=history,
                 input_values=arguments.get("input_values", []),
@@ -808,26 +925,69 @@ class XobpmMcpServer:
     # Stdio Transport Runner
     # -------------------------------------------------------------------------
 
-    def run_stdio_server(self, input_stream: TextIO = sys.stdin, output_stream: TextIO = sys.stdout) -> None:
-        """Executes the standard line-delimited JSON-RPC 2.0 event loop over stdio."""
-        for line in input_stream:
-            line_str = line.strip()
-            if not line_str:
-                continue
+    @staticmethod
+    def _is_selectable(stream: TextIO) -> bool:
+        """True when the stream exposes a real descriptor select() can wait on."""
+        try:
+            stream.fileno()
+        except Exception:
+            return False
+        return True
 
-            try:
-                msg = json.loads(line_str)
-            except json.JSONDecodeError as err:
-                err_resp = {
+    def _process_stdio_line(self, line_str: str, output_stream: TextIO) -> None:
+        """Decodes one line, dispatches it, and writes any response."""
+        try:
+            msg = json.loads(line_str)
+        except json.JSONDecodeError as err:
+            err_resp = {
+                "jsonrpc": "2.0",
+                "id": None,
+                "error": {"code": JsonRpcErrorCode.PARSE_ERROR, "message": f"Parse error: {err}"},
+            }
+            output_stream.write(json.dumps(err_resp) + "\n")
+            output_stream.flush()
+            return
+
+        response = self.handle_jsonrpc_message(msg)
+        if response is not None:
+            output_stream.write(json.dumps(response) + "\n")
+            output_stream.flush()
+
+    def run_stdio_server(self, input_stream: TextIO = sys.stdin, output_stream: TextIO = sys.stdout) -> None:
+        """Executes the line-delimited JSON-RPC 2.0 event loop over stdio.
+
+        The idle-timeout shutdown needs a descriptor to poll, so it applies only to
+        real streams; in-memory streams are read straight through to EOF.
+        """
+        self._last_activity = time.time()
+
+        if not self._is_selectable(input_stream):
+            for line in input_stream:
+                line_str = line.strip()
+                if line_str:
+                    self._process_stdio_line(line_str, output_stream)
+            return
+
+        while True:
+            if time.time() - self._last_activity > self.timeout_config.idle_timeout_sec:
+                idle_resp = {
                     "jsonrpc": "2.0",
                     "id": None,
-                    "error": {"code": JsonRpcErrorCode.PARSE_ERROR, "message": f"Parse error: {err}"},
+                    "error": {
+                        "code": JsonRpcErrorCode.INTERNAL_ERROR,
+                        "message": "Server idle timeout exceeded",
+                    },
                 }
-                output_stream.write(json.dumps(err_resp) + "\n")
+                output_stream.write(json.dumps(idle_resp) + "\n")
                 output_stream.flush()
-                continue
+                break
 
-            response = self.handle_jsonrpc_message(msg)
-            if response is not None:
-                output_stream.write(json.dumps(response) + "\n")
-                output_stream.flush()
+            if input_stream in select.select([input_stream], [], [], 1.0)[0]:
+                line = input_stream.readline()
+                if not line:
+                    break
+
+                line_str = line.strip()
+                if line_str:
+                    self._last_activity = time.time()
+                    self._process_stdio_line(line_str, output_stream)
