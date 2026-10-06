@@ -24,3 +24,11 @@ verify_pipeline_vars.py
 debug_paths.py
 verify_pipeline_full.py
 
+
+# Local environment / secrets
+.env
+.env.*
+!.env.example
+!.env.template
+*.pem
+*.key
