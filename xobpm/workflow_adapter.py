@@ -9,6 +9,15 @@ import sys
 from typing import Any
 
 
+def default_workflow_script() -> str:
+    """Where `run_pipeline_workflow` looks for the pipeline script by default.
+
+    Exposed so callers (and tests deciding whether to skip) share one definition.
+    """
+    workspace_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../../.."))
+    return os.path.join(workspace_root, "scripts/tree_shaped_workflow.py")
+
+
 def run_pipeline_workflow(
     smoothing: float = 0.75,
     fail_fast: bool = True,
@@ -22,7 +31,7 @@ def run_pipeline_workflow(
     """
     workspace_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../../.."))
     if workflow_script_path is None:
-        workflow_script_path = os.path.join(workspace_root, "scripts/tree_shaped_workflow.py")
+        workflow_script_path = default_workflow_script()
 
     if not os.path.exists(workflow_script_path):
         return {
