@@ -1,0 +1,226 @@
+# xobpm Intent Resolver Semantic Rules
+#
+# Maps qualitative audio descriptors to deterministic knob modulations.
+# Format: [descriptor] with [[descriptor.pedal_name]] subsections.
+#
+# Operators: adjust values here to tune the resolver's response to intents.
+# Changes take effect immediately on resolver init; no rebuild required.
+
+# ============================================================
+# SPACE / AMBIENCE / WIDTH
+# ============================================================
+
+[space]
+doc = "Broad ambient space with moderate reverb and wide stereo field"
+
+[space.reverb_shimmer]
+wet_dry = 0.45
+decay = 3.2
+shimmer = 0.25
+
+[space.spatial]
+radius = 3500.0
+stereo_width = 1.8
+
+[room]
+doc = "Intimate room ambience, controlled reverb, moderate width"
+
+[room.reverb_shimmer]
+wet_dry = 0.30
+decay = 2.0
+shimmer = 0.10
+
+[room.spatial]
+radius = 1500.0
+stereo_width = 1.4
+
+[widen]
+doc = "Aggressive stereo expansion with high-frequency boost"
+
+[widen.spatial]
+stereo_width = 2.2
+radius = 4000.0
+
+[widen.crossover]
+high_width = 2.0
+
+# ============================================================
+# TIGHT / DRY / PUNCH / FOCUS
+# ============================================================
+
+[tight]
+doc = "Dry, focused, controlled. Minimal reverb and narrow field."
+
+[tight.reverb_shimmer]
+wet_dry = 0.08
+decay = 0.8
+shimmer = 0.0
+
+[tight.crossover]
+low_width = 1.0
+split_freq = 120.0
+
+[tight.spatial]
+stereo_width = 1.0
+radius = 500.0
+
+[dry]
+doc = "No reverb, no delay. Pure, unprocessed signal."
+
+[dry.reverb_shimmer]
+wet_dry = 0.0
+decay = 0.5
+shimmer = 0.0
+
+[dry.ping_pong_delay]
+wet_dry = 0.0
+
+[focus]
+doc = "Narrow stereo image, controlled bass, present but constrained"
+
+[focus.crossover]
+low_width = 1.0
+split_freq = 140.0
+
+[focus.spatial]
+stereo_width = 1.1
+radius = 800.0
+
+# ============================================================
+# WARMTH / DARKNESS / LOWPASS
+# ============================================================
+
+[warm]
+doc = "Soft, rounded low-mid presence. Slight HPF roll-off above 5kHz."
+
+[warm.series_filter]
+lpf_cutoff = 5000.0
+resonance_q = 0.707
+
+[warm.reverb_shimmer]
+damping = 6000.0
+
+[dark]
+doc = "Heavy low-pass, reduced brilliance, velvet texture"
+
+[dark.series_filter]
+lpf_cutoff = 3000.0
+resonance_q = 0.8
+
+[dark.reverb_shimmer]
+damping = 4000.0
+shimmer = 0.0
+
+[lowpass]
+doc = "Surgical low-pass cutoff at 2.5 kHz, isolation mode"
+
+[lowpass.series_filter]
+lpf_cutoff = 2500.0
+bandpass_active = false
+
+# ============================================================
+# BRIGHTNESS / SHIMMER / AIR / HIGHPASS
+# ============================================================
+
+[bright]
+doc = "Open, airy. High-pass at 150Hz, wide bandwidth, presence peak."
+
+[bright.series_filter]
+hpf_cutoff = 150.0
+lpf_cutoff = 18000.0
+
+[bright.reverb_shimmer]
+shimmer = 0.50
+damping = 18000.0
+
+[shimmer]
+doc = "Ethereal, crystalline. High decay, strong shimmer layer."
+
+[shimmer.reverb_shimmer]
+shimmer = 0.65
+decay = 4.5
+wet_dry = 0.40
+
+[air]
+doc = "Transparent, breath-like. Minimal filtering, full bandwidth."
+
+[air.series_filter]
+hpf_cutoff = 80.0
+lpf_cutoff = 20000.0
+
+[air.reverb_shimmer]
+shimmer = 0.40
+damping = 19000.0
+
+[highpass]
+doc = "Deep high-pass cut at 250 Hz, isolation of lows"
+
+[highpass.series_filter]
+hpf_cutoff = 250.0
+
+# ============================================================
+# ECHO / DELAY / KINETIC DUCKING
+# ============================================================
+
+[echo]
+doc = "Rhythmic repeats with 45% feedback, moderate ducking"
+
+[echo.ping_pong_delay]
+wet_dry = 0.35
+feedback = 0.45
+ducking_db = -12.0
+
+[delay]
+doc = "Spacious echoes with 40% feedback, light ducking"
+
+[delay.ping_pong_delay]
+wet_dry = 0.30
+feedback = 0.40
+ducking_db = -10.0
+
+[duck]
+doc = "Aggressive ducking (-24 dB), high feedback, present delays"
+
+[duck.ping_pong_delay]
+ducking_db = -24.0
+feedback = 0.50
+wet_dry = 0.40
+
+# ============================================================
+# THERMAL WASHOUT / DAWN TRANSITION
+# ============================================================
+
+[sunrise]
+doc = "Dawn transition: thermal shimmer, solar elevation +2°, warm decay"
+
+[sunrise.thermal_washout]
+washout_active = true
+solar_elevation = 2.0
+thermal_radiance = 400.0
+
+[sunrise.series_filter]
+lpf_cutoff = 1200.0
+
+[sunrise.reverb_shimmer]
+decay = 6.0
+wet_dry = 0.60
+
+[dawn]
+doc = "Pre-dawn state: subtle thermal, solar elevation -2°"
+
+[dawn.thermal_washout]
+washout_active = true
+solar_elevation = -2.0
+thermal_radiance = 150.0
+
+[washout]
+doc = "Active thermal washout at noon. Reverb tail extension."
+
+[washout.thermal_washout]
+washout_active = true
+solar_elevation = 0.0
+thermal_radiance = 300.0
+
+[washout.reverb_shimmer]
+decay = 8.0
+wet_dry = 0.70

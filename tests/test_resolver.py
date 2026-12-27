@@ -74,6 +74,37 @@ class TestIntentResolver:
         assert data["mutates"] is False
         assert "frames_preview" in data
 
+    def test_confidence_explicit_pedal_and_knobs(self) -> None:
+        plan = resolve_intent("set @reverb wet_dry=0.60 decay=4.0")
+        assert plan.confidence == 1.0
+
+    def test_confidence_single_descriptor(self) -> None:
+        plan = resolve_intent("make it warm")
+        assert plan.confidence == 0.75
+
+    def test_confidence_multiple_descriptors(self) -> None:
+        plan = resolve_intent("bright and tight with space")
+        assert plan.confidence == 0.6
+
+    def test_confidence_fallback_default(self) -> None:
+        plan = resolve_intent("modify audio")
+        assert plan.confidence == 0.4
+
+    def test_reasoning_explicit_pedals(self) -> None:
+        plan = resolve_intent("tweak @reverb space")
+        assert any("@reverb" in reason for reason in plan.reasons)
+
+    def test_reasoning_semantic_match(self) -> None:
+        plan = resolve_intent("make it warm")
+        assert any("warm" in reason for reason in plan.reasons)
+
+    def test_confidence_in_dict_serialization(self) -> None:
+        plan = resolve_intent("set @reverb wet_dry=0.60")
+        data = plan.to_dict()
+        assert "confidence" in data
+        assert isinstance(data["confidence"], float)
+        assert 0.0 <= data["confidence"] <= 1.0
+
 
 class TestCliIntentResolver:
     """Validates xobpm CLI integration of the resolve subcommand."""

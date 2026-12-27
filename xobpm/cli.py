@@ -33,7 +33,7 @@ from .knob import KnobError
 from .patch import PatchError, Rig, load_rack, load_rig, save_rack
 from .paths import WorkspaceError
 from .pedal import PedalError, Rack
-from .resolver import IntentResolver, ResolverError
+from .resolver import IntentResolver, ResolverError, resolve_intent
 from .run import DEFAULT_TIMEOUT, run_frames
 
 
@@ -513,6 +513,31 @@ def cmd_resolve(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_explain(args: argparse.Namespace) -> int:
+    """Explain a prompt or chain, showing how the resolver interprets it."""
+    from .automation import build_automation_rack
+
+    prompt = args.prompt
+    rack = None
+
+    if getattr(args, "rack", None) is not None:
+        rack = _load_rack(args)
+    else:
+        try:
+            rack = _load_rack(args)
+        except Exception:
+            rack = build_automation_rack()
+
+    plan = resolve_intent(prompt, rack=rack)
+
+    if getattr(args, "json", False):
+        print(json.dumps(plan.to_dict(), indent=2), file=stdout)
+    else:
+        print(plan.format_plan_preview(), file=stdout)
+
+    return EXIT_OK
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="xobpm",
@@ -536,6 +561,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_resolve.add_argument("--execute", action="store_true", help="execute resolved read-only frames")
     add_rack(p_resolve)
     p_resolve.set_defaults(func=cmd_resolve)
+
+    p_explain = sub.add_parser("explain", help="explain a prompt, showing how the resolver interprets it")
+    p_explain.add_argument("prompt", help="natural language prompt to explain")
+    p_explain.add_argument("--json", action="store_true", help="output plan as JSON")
+    add_rack(p_explain)
+    p_explain.set_defaults(func=cmd_explain)
 
     p_serve = sub.add_parser("serve", help="run the async REST API server")
     p_serve.add_argument("--host", default="127.0.0.1", help="host to bind to (default: 127.0.0.1)")
