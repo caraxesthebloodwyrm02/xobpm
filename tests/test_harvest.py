@@ -14,7 +14,20 @@ from xobpm.harvest.galvastron import CONTROL_SCHEMA, harvest_galvastron
 from xobpm.harvest.mangrove import KNOWN_MUTATING, harvest_mangrove, phrase_template
 from xobpm.harvest.tronhealth import EQ_DEFAULTS, band_for_index, harvest_tron_health
 from xobpm.knob import Knob
-from xobpm.paths import galvastron_root, mangrove_python
+from xobpm.paths import WorkspaceError, galvastron_root, mangrove_python
+
+
+def _artifact_present(locate) -> bool:
+    """Whether a live artifact exists, treating "no workspace" as "absent".
+
+    These probes run at collection time. Outside the workspace (a standalone
+    checkout, CI) the locator raises rather than returning a missing path, and
+    letting that escape would abort the whole module instead of skipping two tests.
+    """
+    try:
+        return locate().exists()
+    except WorkspaceError:
+        return False
 
 
 class TestSlug:
@@ -227,7 +240,7 @@ class TestAutomationHarvest:
 
 
 @pytest.mark.skipif(
-    not (galvastron_root() / "bin" / "galvastron").exists(),
+    not _artifact_present(lambda: galvastron_root() / "bin" / "galvastron"),
     reason="galvastron not built; run `make build` to exercise the live catalog",
 )
 def test_live_galvastron_matches_the_fixture_shape(control_payload) -> None:
@@ -237,7 +250,7 @@ def test_live_galvastron_matches_the_fixture_shape(control_payload) -> None:
 
 
 @pytest.mark.skipif(
-    not mangrove_python().exists(),
+    not _artifact_present(mangrove_python),
     reason="mangrove venv absent; run `uv sync` there to exercise the live registry",
 )
 def test_live_mangrove_matches_the_fixture_shape(registry_entries) -> None:

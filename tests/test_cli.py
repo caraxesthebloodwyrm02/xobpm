@@ -15,6 +15,7 @@ import pytest
 from xobpm import cli
 from xobpm.board import Board
 from xobpm.patch import Rig, load_rig, render_rig_toml, save_rack, save_rig
+from xobpm.workflow_adapter import default_workflow_script
 
 
 @pytest.fixture
@@ -236,6 +237,10 @@ class TestShippedBoards:
             assert board.render_chain()
 
 
+@pytest.mark.skipif(
+    not Path(default_workflow_script()).exists(),
+    reason="workspace pipeline script absent; these run only inside the full workspace",
+)
 class TestWorkflowCommand:
     """Validate workflow CLI parsing, state shaping, and interaction checks."""
 

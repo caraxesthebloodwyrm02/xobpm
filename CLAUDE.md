@@ -116,11 +116,29 @@ These were measured, not read from docs. Docs in this tree have drifted before.
 unset VIRTUAL_ENV && export UV_CACHE_DIR=/tmp/claude-1000/uvcache   # uv cannot write ~/.cache/uv under the sandbox
 unset VIRTUAL_ENV && uv sync --group dev
 
-# Full test suite — 278 pass, collects whole, no --ignore needed
+# Full test suite — collects whole, no --ignore needed
 unset VIRTUAL_ENV && uv run python -m pytest -q
 
 unset VIRTUAL_ENV && uv run ruff check .
 ```
+
+**Standalone checkout (this repo alone, and CI):** there is no workspace above
+it, so `paths.workspace_root()` raises and 24 tests fail. Set
+`XOBPM_WORKSPACE="$PWD"` — the documented override — and the suite is green:
+**432 passed, 5 skipped** (measured 2026-11-16). The five skips are the
+workspace-only integration tests: the two live catalog harvests and the three
+`TestWorkflowCommand` tests, which need `scripts/tree_shaped_workflow.py` from
+the outer workspace. `-rs` prints each skip's reason.
+
+`.github/workflows/ci.yml` runs exactly this — `uv sync --locked`, ruff, pytest —
+on every push and PR, and uploads both logs as the `ci-logs` artifact. `--locked`
+means a stale `uv.lock` fails the run rather than being silently re-resolved.
+
+**Known divergence, not yet fixed:** `workflow_adapter.py` locates the workspace
+with a hard-coded `../../../../..` rather than `paths.workspace_root()`, so it
+ignores `XOBPM_WORKSPACE`. Identical inside the workspace; outside it, it resolves
+to an arbitrary ancestor. `default_workflow_script()` is the single definition of
+that path — tests skip on it rather than duplicating the arithmetic.
 
 `uv run python -m pytest` is the documented form because it ignores the console
 script's baked-in shebang, which has drifted elsewhere in this tree. In *this*
